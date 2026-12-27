@@ -220,3 +220,23 @@ test('敌潮进度区分未入场、场上、击破和撞墙离场的敌人',()=
   for(let i=0;i<30;i++)b.tick({aim:1})
   expect([b.arrived,b.remaining,b.stats.kills]).toEqual([2,0,1])
 })
+
+test('多靶场实射对比同阵型首发，按存活目标累计有效震晕秒数',()=>{
+  const shop=new Workshop(expand(startingWall()))
+  const dest={lane:0,col:6} as const
+  shop.arrange(dest,['bomb','heavy','heavy','spring'])
+  const before=structuredClone(shop.wall)
+  for(const kind of ['group','guards','rams','king'] as const){
+    const shot=shop.trial(dest,kind,2)
+    expect(shot.flights[0].target.lane).toBe(2)
+    for(let i=0;i<30;i++)shot.tick({aim:2})
+    const {current,baseline}=shop.compare(dest,kind,2)
+    expect(current.damage).toBe(shot.stats.damage)
+    expect(current.kills).toBe(shot.stats.kills)
+    if(kind==='king'){
+      expect(current).toEqual({damage:2,kills:0,stun:1.6})
+      expect(baseline).toEqual({damage:3,kills:0,stun:.8})
+    }
+    expect(shop.wall).toEqual(before)
+  }
+})

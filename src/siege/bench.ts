@@ -1,6 +1,6 @@
 import {roads, type Road} from '../core/types'
 import {icon,$,laneNames,mini} from './art'
-import {slotKey,type Workshop,type Slot} from './workshop'
+import {formations,type Formation,slotKey,type Workshop,type Slot} from './workshop'
 import {blockNames, icons, recipe} from './recipe'
 import type {Block,Stack} from './wall'
 
@@ -19,6 +19,8 @@ const instruction='点两块砖交换，或拖动垛顶的编号交换整垛。'
 export class Bench {
   private panel=$('workshop')
   focus:Slot
+  formation:Formation='group'
+  aim:Road=1
   private pending?:Slot
   private clipboard?:Stack
   private note=instruction
@@ -71,6 +73,11 @@ export class Bench {
       this.pick(hit)
     }
     root.onpointercancel=()=>{this.drag=undefined;this.render()}
+    root.onchange=e=>{
+      const el=e.target as HTMLSelectElement
+      if(el.name==='formation')this.formation=el.value as Formation
+      if(el.name==='aim')this.aim=Number(el.value) as Road
+    }
     root.onclick=e=>{
       const el=e.target as HTMLElement
       const slot=slotOf(el)
@@ -154,6 +161,10 @@ export class Bench {
     <div class="recipePane">
       <div class="row"><span class="seal">${format(this.focus)}</span><button data-action="lock" aria-pressed="${this.shop.locks.includes(slotKey(this.focus))}">${this.shop.locks.includes(slotKey(this.focus))?'解锁':'锁定'}</button><button data-action="first">${lane===this.shop.first&&col===wall[lane].length-1?'已是首发':'设为首发'}</button></div>
       <div class="recipeTitle">${mini(stack)}<div><h3>${r.name}</h3><small>${r.details.join(' · ')}</small></div></div>
+      <div class="range">
+      <select name="formation" aria-label="靶场阵型">${Object.entries(formations).map(([k,label])=>`<option value="${k}" ${this.formation===k?'selected':''}>${label}</option>`).join('')}</select>
+      <select name="aim" aria-label="瞄准路">${roads.map(l=>`<option value="${l}" ${this.aim===l?'selected':''}>${laneNames[l]}</option>`).join('')}</select>
+      </div>
       <div class="pair"><button data-action="copy">复制配方</button>${this.clipboard?preview('paste','套用',this.clipboard):'<button data-action="paste" disabled>套用</button>'}<button data-action="trial">${icon('aim')}试射</button></div>
       <h4>一键调配 <small>◆ 首发与锁定垛不外借</small></h4>
       <div class="presets">${samples.map((pattern,i)=>preview('sample'+i,recipe(pattern).name,pattern)).join('')}</div>

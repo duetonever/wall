@@ -11,6 +11,7 @@ import {hz,health,type Input} from './battle'
 import {Feedback,type Cursor} from './feedback'
 import {resumePanel,closePanel,endPanel,helpPanel,confirmPanel,credits,pausePanel} from './panels'
 import {SaveSlot} from './storage'
+import {formations} from './workshop'
 import {Bench} from './bench'
 
 type Mode='loading'|'ready'|'playing'|'result'|'workshop'|'trial'
@@ -27,6 +28,7 @@ const desktopKeys=$('shortcuts').innerHTML
 const touchMode=()=>narrow.matches||coarse.matches
 let run=new Campaign(Math.floor(Math.random()*65536))
 let bench:Bench|undefined
+let report=''
 let battle=run.battle
 let mode:Mode='loading'
 let cursor:Cursor|undefined
@@ -139,7 +141,14 @@ function deploy(){
 }
 function trial(){
   if(!bench)return
-  battle=bench.shop.trial(bench.focus)
+  const {shop,focus,formation,aim}=bench
+  battle=shop.trial(focus,formation,aim)
+  const {baseline,current}=shop.compare(focus,formation,aim)
+  const delta=(key:keyof typeof current)=>{
+    const diff=Number((current[key]-baseline[key]).toFixed(1))
+    return (diff>0?'+':'')+diff
+  }
+  report=formations[formation]+' · '+laneNames[aim]+' · 对比入坊时中路首发<br>伤害 '+current.damage+'（'+delta('damage')+'） 击破 '+current.kills+'（'+delta('kills')+'） 震晕 '+current.stun+' 秒（'+delta('stun')+'）'
   setMode('trial')
   scrollTo(0,0)
   sound.play('break')
@@ -169,7 +178,7 @@ function refresh(){
     $('boss').querySelector('i')!.style.width=100*king.hp/health.king+'%'
     $('boss').querySelector('strong')!.textContent=king.hp+' / '+health.king
   }
-  const key=[b.frame>>2,b.locked,ammo,b.reserve,s.throws,s.combos,s.kills,s.lost,b.gate,b.enemies.length,mode].join('/')
+  const key=[b.frame>>2,!!b.lastCombo,b.locked,ammo,b.reserve,s.throws,s.combos,s.kills,s.lost,b.gate,b.enemies.length,mode].join('/')
   if(previousHUD===key)return
   previousHUD=key
   html('hp',Array.from({length:5},(_,i)=>i<b.gate?icon('shield'):'<svg class="down"><use href="#shield"/></svg>').join(''))
@@ -204,7 +213,7 @@ function refresh(){
   if(preview){
     attack.disabled=false
     const fired=bench!.shop.wall[bench!.focus.lane][bench!.focus.col]
-    const msg=recipe(fired).name+'　击破 '+s.kills+' 个 · '+s.damage+' 伤害'
+    const msg=b.lastCombo?report:recipe(fired).name+' · 飞行中'
     html('mission','<button data-again="true">再试一炮</button><small>'+msg+'</small>')
     html('attack','返回工坊')
     attack.classList.remove('waiting')
@@ -383,7 +392,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode==='pl
 function tick(){
   const b=battle
   if(mode==='trial'){
-    if(b.frame<108)b.tick({aim:1})
+    if(b.frame<108)b.tick({aim:bench!.aim})
     return
   }
   const beforeFire=b.stats.throws+b.stats.sling,beforeCombo=b.stats.combos

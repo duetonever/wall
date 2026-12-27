@@ -348,3 +348,7 @@ body.play .reports{display:flex}
   .reports{font-size:11px;min-height:20px;padding:2px 6px}
   #remaining{font-size:11px}
 }
+.range{display:flex;gap:6px;margin:9px 0}
+.range select,.recipePane input,.recipePane select{min-width:0;flex:1;padding:6px;border:1px solid #9d8354;border-radius:6px;background:var(--paper);color:var(--ink);font:700 14px system-ui}
+#mission:has([data-again]){display:flex;align-items:center;flex-wrap:wrap;gap:5px}
+#mission:has([data-again]) small{margin:0;font-size:13px}

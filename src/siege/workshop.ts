@@ -89,17 +89,36 @@ export class Workshop {
     if(!missing.length)this.commit(wall)
     return missing
   }
-  trial({lane,col}:Slot){
-    const wall=structuredClone(this.wall)
-    const row=wall[lane]
+  trial({lane,col}:Slot,formation:Formation='group',aim:Road=1,baseline=false){
+    const wall=structuredClone(baseline?this.original:this.wall)
+    const from=baseline?1:lane
+    const row=wall[from]
     const last=row.length-1
-    ;[row[col],row[last]]=[row[last],row[col]]
-    const dummies:Spawn[]=roads.flatMap(lane=>[.68,.53,.36,.17].map((progress,i):Spawn=>({
-      lane,time:0,progress,kind:i===2?'guard':'skull',offset:i%2?-.82:.82
-    })))
-    const game=new Battle(wall,dummies,5,0,this.perks)
-    game.locked=lane
-    game.tick({aim:1,combo:true})
+    if(!baseline)[row[col],row[last]]=[row[last],row[col]]
+    const game=new Battle(wall,targets(formation,aim),5,0,this.perks)
+    game.locked=from
+    game.tick({aim,combo:true})
     return game
   }
+  compare(slot:Slot,formation:Formation,aim:Road){
+    const measure=(baseline:boolean)=>{
+      const game=this.trial(slot,formation,aim,baseline)
+      // Stop immediately after the real impact. A surviving target has
+      // already used the first tick of its stun during that frame's march.
+      while(!game.lastCombo&&game.frame<108&&game.result==='playing')game.tick({aim})
+      const frames=game.enemies.reduce((n,e)=>n+(e.stun?e.stun+1:0),0)
+      return {damage:game.stats.damage,kills:game.stats.kills,stun:frames/60}
+    }
+    return {current:measure(false),baseline:measure(true)}
+  }
+}
+
+export const formations={group:'常规群怪',guards:'重甲纵队',rams:'攻城锤突击',king:'铁冠王单体'}
+export type Formation=keyof typeof formations
+function targets(formation:Formation,aim:Road):Spawn[]{
+  if(formation==='king')return [{lane:aim,time:0,progress:.45,kind:'king',offset:0}]
+  if(formation==='rams')return roads.map(lane=>({lane,time:0,progress:.58,kind:'ram',offset:0}))
+  return roads.flatMap(lane=>[.68,.53,.36,.17].map((progress,i):Spawn=>({
+    lane,time:0,progress,kind:formation==='guards'||i===2?'guard':'skull',offset:i%2?-.82:.82
+  })))
 }
