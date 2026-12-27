@@ -59,6 +59,8 @@ with sync_playwright() as pl:
             )
             if t % 9 == 0:
                 p.keyboard.press("Space")
+            if t == 1:
+                p.keyboard.press("Space")  # deliberately try once during cooldown
             for i in range(3):
                 p.clock.fast_forward(160)
         p.mouse.up()
@@ -134,6 +136,7 @@ with sync_playwright() as pl:
     print("finish", p.locator("#modal").inner_text(), errors)
     assert "四战全胜" in p.locator("#modal").inner_text()
     assert "同奖励路线最佳" in p.locator(".bestLine").inner_text()
+    p.locator('[name="topic"]').select_option("source")
     for command in ("export", "card"):
         with p.expect_download() as download:
             click(f'[data-do="{command}"]')
@@ -147,6 +150,11 @@ with sync_playwright() as pl:
                 and payload["result"] == "won"
                 and len(payload["rounds"]) == 4
             )
+            assert payload["helpWanted"] == "source"
+            first = payload["rounds"][0]["controls"]
+            assert first["firstCombo"] is not None and first["firstThrow"] is not None
+            assert first["coolingCombo"] >= 1
+            assert first["firing"] >= first["empty"] >= 0
             assert payload["edits"] >= 4 and payload["lastRound"]["combos"]
     click('[data-do="daily"]')
     assert p.locator(".block").count() == 96

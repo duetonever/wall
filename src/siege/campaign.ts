@@ -15,7 +15,7 @@ export class Campaign {
   edits=0
   first:Road=1
   locks:string[]=[]
-  history:Battle['stats'][]=[]
+  history:(Battle['stats']&{controls?:Battle['controls']})[]=[]
   rewards:Reward[]=[]
   private blueprint=startingWall()
   private checkpoint:Checkpoint={wall:this.blueprint,gate:5,reserve:0,perks:[]}
@@ -42,8 +42,8 @@ export class Campaign {
       undo:shop.history.slice(-12).map(({wall,first,locks})=>({wall,first,locks}))}
     // Keep the settlement separate from the retry checkpoint. Only the
     // first chapter needs an unclaimed reward or a workshop transition.
-    const {wall,gate,reserve,stats,result}=this.battle
-    const victory=stage<3&&result==='won'?{wall,gate,reserve,stats}:undefined
+    const {wall,gate,reserve,stats,result,controls}=this.battle
+    const victory=stage<3&&result==='won'?{wall,gate,reserve,stats,controls}:undefined
     return JSON.stringify({version:1,victory,daily:this.daily,edits:this.edits,stage,seed,rewards,history,checkpoint,first,locks,draft})
   }
 
@@ -69,7 +69,17 @@ export class Campaign {
     function checkStats(entry:Record<string,number>){
       valid(Object.keys(run.battle.stats).every(key=>int(entry[key],1000000)))
     }
-    history.forEach(checkStats)
+    function checkControls(input:Battle['controls']|undefined){
+      if(input===undefined)return // earlier v1 checkpoints
+      const {firstThrow,firstCombo,firing,empty}=input
+      valid([firstThrow,firstCombo].every(t=>t===-1||int(t,1000000)))
+      valid(int(input.emptyCombo,1000000)&&int(input.coolingCombo,1000000))
+      valid(int(firing,1000000)&&int(empty,firing))
+    }
+    for(const entry of history){
+      checkStats(entry)
+      checkControls(entry.controls)
+    }
     const allowed=daily?['stone','heavy','bomb','spring','ice','magnet']:['stone','heavy','bomb','spring']
     const expected=daily?dailyWall(seed):stage===3?expand(run.blueprint):run.blueprint
     const inventory=(w:Wall)=>w.flat(2).sort().join(',')
@@ -107,6 +117,8 @@ export class Campaign {
       const {wall,gate,reserve,stats}=data.victory
       checkWall(wall,first,locks)
       checkStats(stats)
+      checkControls(data.victory.controls)
+      if(data.victory.controls)run.battle.controls=data.victory.controls
       valid(int(gate,checkpoint.gate)&&gate>0&&gate+stats.breaches===checkpoint.gate)
       valid(int(reserve,200)&&stats.kills<=stages[stage].length)
       valid(count(wall)+reserve+stats.throws+stats.lost+stats.combos
@@ -154,7 +166,7 @@ export class Campaign {
       upgrade(this.blueprint,reward,4)
     }else if(reward!=='repair')perks.push(reward)
     this.rewards.push(reward)
-    this.history.push({...this.battle.stats})
+    this.history.push(this.battle.round)
     this.checkpoint={wall,gate,reserve,perks}
     this.stage++
     this.retry()
@@ -171,7 +183,7 @@ export class Campaign {
   }
   deploy(shop:Workshop){
     if(this.stage===2 && this.battle.result==='won'){
-      this.history.push({...this.battle.stats})
+      this.history.push(this.battle.round)
       this.checkpoint={wall:structuredClone(shop.wall),gate:this.battle.gate,reserve:0,perks:[...this.battle.perks]}
       this.stage=3
     }else if(this.stage===3){

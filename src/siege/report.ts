@@ -1,5 +1,5 @@
 import type {Campaign} from './campaign'
-import type {Battle} from './battle'
+import {hz,type Battle} from './battle'
 import {count} from './wall'
 
 export function score(b:Battle){
@@ -15,12 +15,18 @@ export function score(b:Battle){
 }
 
 // Explicit allowlist. No device IDs, timestamps, URLs or storage contents.
-export function summary(run:Campaign){
+export const topics={aim:'瞄准与连投',source:'取砖路',combo:'抽底时机',workshop:'工坊调配',boss:'首领机制',clear:'都清楚'}
+const seconds=(ticks:number)=>ticks<0?null:+(ticks/hz).toFixed(2)
+export function summary(run:Campaign,topic?:string){
   const b=run.battle
   return {
     version:1,mode:run.daily?'daily':'campaign',day:run.daily?run.seed:undefined,stage:run.daily?1:run.stage+1,result:b.result,rewards:run.rewards,edits:run.edits,
-    rounds:[...run.history,b.stats].map(s=>({
-      throws:s.throws,combos:s.combos,kills:s.kills,breaches:s.breaches
+    helpWanted:topic&&Object.hasOwn(topics,topic)?topic:undefined,
+    rounds:run.history.concat(b.round).map(s=>({
+      throws:s.throws,combos:s.combos,kills:s.kills,breaches:s.breaches,
+      controls:s.controls&&{firstThrow:seconds(s.controls.firstThrow),firstCombo:seconds(s.controls.firstCombo),
+        firing:seconds(s.controls.firing),empty:seconds(s.controls.empty),
+        emptyCombo:s.controls.emptyCombo,coolingCombo:s.controls.coolingCombo}
     })),
     lastRound:{seconds:+b.seconds.toFixed(2),gate:b.gate,remaining:count(b.wall),
       summons:run.daily?{called:b.called,prevented:b.prevented}:undefined,
@@ -35,8 +41,8 @@ function download(url:string,filename:string){
   link.download=filename
   link.click()
 }
-export function exportSummary(run:Campaign){
-  const blob=new Blob([JSON.stringify(summary(run),null,2)],{type:'application/json'})
+export function exportSummary(run:Campaign,topic?:string){
+  const blob=new Blob([JSON.stringify(summary(run,topic),null,2)],{type:'application/json'})
   const url=URL.createObjectURL(blob)
   download(url,'wall-playtest.json')
   setTimeout(()=>URL.revokeObjectURL(url),10000)

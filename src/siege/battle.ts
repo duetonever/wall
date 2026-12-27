@@ -25,6 +25,10 @@ export class Battle {
   flights:Flight[]=[]
   effects:Effect[]=[]
   stats={throws:0,kills:0,combos:0,explosions:0,damage:0,lost:0,breaches:0,sling:0,echoes:0,recovered:0}
+  // Aggregate input outcomes in simulation ticks only. No pointer paths,
+  // key logs, wall-clock timestamps or device information.
+  controls={firstThrow:-1,firstCombo:-1,firing:0,empty:0,emptyCombo:0,coolingCombo:0}
+  get round(){return {...this.stats,controls:{...this.controls}}}
   lastCombo?:{name:string;kills:number;damage:number}
   bestCombo=0
   prevented=0
@@ -76,12 +80,14 @@ export class Battle {
       return
     }
     if(combo){
+      if(!this.stats.combos)this.controls.firstCombo=this.frame
       this.nextCombo=this.frame+4*hz
       this.stats.combos++
       this.volleys.push(encode(load.bricks))
     }else{
       this.feeding=this.wall[from][load.stack].length?from:undefined
       this.nextFire=this.frame+24
+      if(!this.stats.throws)this.controls.firstThrow=this.frame
       this.stats.throws++
     }
     // A single released right behind a combination must not overtake its payload.
@@ -241,6 +247,10 @@ export class Battle {
       if(f.combo)this.bestCombo=Math.max(this.bestCombo,this.stats.kills-kills)
     }
     this.flights=this.flights.filter(f=>this.frame<f.start+f.duration)
+    if(input.fire){
+      this.controls.firing++
+      if(!this.enemies.some(e=>e.lane===input.aim))this.controls.empty++
+    }
     const combo=!!input.combo && this.frame>=this.nextCombo
     if(combo || input.fire && this.frame>=this.nextFire){
       const e=this.target(input.aim,input.depth,input.offset)

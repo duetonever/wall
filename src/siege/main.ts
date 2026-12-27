@@ -37,7 +37,8 @@ let comparison:Comparison|undefined
 let battle=run.battle
 let mode:Mode='loading'
 let cursor:Cursor|undefined
-let pointer=-1,held=false,press=false,combo=false
+let pointer=-1,held=false,press=false
+let queuedAim:Input|undefined
 let lastAim:Input={aim:1,depth:1}
 let slot=new SaveSlot()
 let unlocked=false
@@ -105,7 +106,7 @@ let finishFrameTime=0
 const heard=new WeakSet<object>()
 const warned=new WeakSet<object>()
 let lastAuto=0
-const esc=()=>{held=press=combo=false;pointer=-1;cursor=undefined}
+const esc=()=>{held=press=false;queuedAim=undefined;pointer=-1;cursor=undefined}
 const live=()=>mode==='playing'||mode==='trial'
 const now=()=>performance.now()
 
@@ -333,13 +334,13 @@ function aimAt(e:PointerEvent|MouseEvent){
 }
 function charge(){
   if(mode!=='playing')return
-  if(battle.cooldown>0){notify('抽底冷却中',530);return}
+  if(battle.cooldown>0){battle.controls.coolingCombo++;notify('抽底冷却中',530);return}
   if(!battle.target(lastAim.aim)){
     const nearest=battle.enemies.slice().sort((a,b)=>b.progress-a.progress)[0]
     if(!cursor && nearest)lastAim={aim:nearest.lane,depth:nearest.progress}
-    else {notify('瞄准有敌人的路',720);return}
+    else {battle.controls.emptyCombo++;notify('瞄准有敌人的路',720);return}
   }
-  combo=true
+  queuedAim=lastAim
 }
 marks.oncontextmenu=e=>e.preventDefault()
 marks.onpointerdown=e=>{
@@ -435,7 +436,7 @@ panel.onclick=e=>{
       pausePanel(run,false)
       break
     case 'card':exportCard(run);break
-    case 'export':exportSummary(run);break
+    case 'export':exportSummary(run,panel.querySelector<HTMLSelectElement>('[name=topic]')?.value);break
     case 'back':panelBack();break
     case 'menu':pausePanel(run,board instanceof SiegeBoard);break
     case 'help':fromPause=fromPause||panel.classList.contains('summary');helpPanel();break
@@ -511,8 +512,15 @@ function tick(){
   const {echoes,recovered}=b.stats
   const {prevented,called}=b
   const cooling=b.cooldown>0
-  b.tick({...lastAim,fire:held||press,combo})
-  press=combo=false
+  // Pointer moves between the tap and the next physics tick must not
+  // redirect a volley. A prior projectile can still clear its lane first.
+  b.tick({...queuedAim??lastAim,fire:held||press,combo:!!queuedAim})
+  if(queuedAim&&b.stats.combos===beforeCombo&&count(b.wall)){
+    b.controls.emptyCombo++
+    notify('目标已清空，未消耗砖块',850)
+  }
+  press=false
+  queuedAim=undefined
   if(b.prevented>prevented)notify('打断召唤！少来 '+(b.prevented-prevented)+' 名快兵',1700)
   if(b.called>called)notify('援军已到 · '+(b.called-called)+' 名快兵',1150)
   if(cooling&&!b.cooldown)sound.play('ready')

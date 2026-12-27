@@ -406,3 +406,7 @@ body.play .reports{display:flex}
 
 dialog .bestLine,.recipePane .best{background:#daefe0;color:var(--pine);font-weight:700;font-size:14px;margin-top:10px;border-radius:8px;padding:6px 10px}
 .recipePane .best{width:100%;font-size:13px}
+
+.summary .export{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px;margin-top:16px;color:var(--muted)}
+.export select{font:inherit;border:1px solid var(--line);padding:5px;background:var(--paper);color:var(--pine);border-radius:5px}
+.export small{flex-basis:100%;font-size:12px}

@@ -2,7 +2,7 @@ import {$,icon,stageNames,trophy,prizes} from './art'
 import type {Campaign} from './campaign'
 import {dateLabel,today} from './daily'
 import {records,type Comparison} from './records'
-import {score} from './report'
+import {score,topics} from './report'
 import {count} from './wall'
 import notices from './notices.txt?raw'
 
@@ -20,7 +20,13 @@ const newDay=(run:Campaign)=>run.daily&&run.seed!==today()?action('daily','挑�
 const x=action('back',icon('cross'))
 const badge=(s:string)=>`<div class="strap"><span>${s}</span></div>`
 const stats=(kills:number,combos:number,explosions:number)=>`<div class="stats"><strong>击破 <b>${kills}</b></strong><strong>抽底 <b>${combos}</b></strong><strong>爆炸 <b>${explosions}</b></strong></div>`
-const exportLink='<p class="export">'+action('export','导出试玩摘要 JSON')+' 仅保存到本机，不上传</p>'
+const exportLink=`<div class="export">
+  <label>哪一步最难懂？
+    <select name="topic"><option value="">可不选</option>${Object.entries(topics).map(([id,name])=>'<option value="'+id+'">'+name+'</option>').join('')}</select>
+  </label>
+  ${action('export','导出试玩摘要 JSON')}
+  <small>含操作用时和所选反馈，仅下载到本机</small>
+</div>`
 function bestLine(run:Campaign,comparison?:Comparison){
   if(run.stage!==3)return ''
   const best=comparison?.best??records.find(run)
