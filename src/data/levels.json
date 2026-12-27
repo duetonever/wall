@@ -1,0 +1,26 @@
+[
+  {
+    "id":"order", "name":"顺序与贯通", "throws":2,
+    "blueprint":[["heavy","stone","stone","stone"],["stone","stone","heavy","stone"],["heavy","stone","stone","stone"]],
+    "front":[["skull"],[],["skull","skull"]],
+    "waves":[[[],[],["skull"]]]
+  },
+  {
+    "id":"surge", "name":"大塌方反杀", "throws":1,
+    "blueprint":[["heavy","stone","stone","stone"],[],[]],
+    "front":[["ram"],["skull","skull","skull"],[]],
+    "waves":[[[],[],[]]]
+  },
+  {
+    "id":"siege", "name":"五波守城", "throws":2,
+    "blueprint":[["heavy","stone","stone","stone"],["stone","stone","heavy","stone"],["heavy","stone","stone","stone"]],
+    "front":[["skull"],[],["skull","skull"]],
+    "waves":[[[],["ram"],["skull"]],[["ram"],["skull","skull"],[]],[["skull"],[],["ram"]],[["skull","skull","skull"],["skull","skull","skull"],[]],[[],[],[]]]
+  },
+  {
+    "id":"powder", "name":"危墙火药库", "throws":2,
+    "blueprint":[["heavy","stone","stone","bomb"],["stone","bomb","stone","heavy"],["heavy","stone","stone","bomb"]],
+    "front":[["skull","skull"],["ram","skull"],["skull","skull"]],
+    "waves":[[["skull"],["skull","skull"],["skull"]],[["ram","skull","skull"],["skull"],["skull","skull"]],[["skull"],["ram","skull","skull"],["skull"]],[[],[],[]]]
+  }
+]

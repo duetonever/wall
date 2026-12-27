@@ -1,0 +1,28 @@
+{
+  "name": "crumblekeep",
+  "private": true,
+  "version": "0.2.1",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build:siege": "tsc --noEmit && vite build --mode siege",
+    "test": "vitest run",
+    "solve": "vite-node tests/report.ts",
+    "assets": "node scripts/pack.mjs",
+    "build": "node scripts/notices.mjs && tsc --noEmit && vite build"
+  },
+  "dependencies": {
+    "pixi.js": "^8.10.0",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
+    "@types/three": "^0.187.0",
+    "typescript": "5.9.3",
+    "vite": "6.4.6",
+    "vite-node": "3.2.4",
+    "vite-plugin-singlefile": "2.3.4",
+    "vitest": "3.2.7"
+  }
+}

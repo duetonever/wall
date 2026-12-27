@@ -1,0 +1,172 @@
+import {expect, test} from 'vitest'
+import {startingWall, take, count} from '../src/siege/wall'
+
+test('开局 72 砖。连投取内垛顶，抽底拿外垛，残垛只扣一次',()=>{
+  const wall=startingWall()
+  expect(count(wall)).toBe(72)
+  expect(take(wall,1,'single')).toMatchObject({stack:0, bricks:['heavy']})
+  expect(take(wall,1,'combo')).toMatchObject({stack:5, bricks:['heavy','bomb','stone','heavy']})
+  for(let i=0;i<4;i++) take(wall,1,'combo')
+  expect(take(wall,1,'combo')?.bricks).toEqual(['stone','stone','stone'])
+  expect(take(wall,1,'single')).toBeUndefined()
+  expect(count(wall)).toBe(48)
+})
+
+import {Battle, type Spawn} from '../src/siege/battle'
+import {type Wall} from '../src/siege/wall'
+const dummies:Spawn[]=[0,1,2,3,4].map(i=>({time:0,lane:1,kind:'skull',progress:.72-.13*i,offset:0}))
+test('准星掠过空路不耗砖，持续按住在 1 秒内发射三次，松手即停',()=>{
+  const b=new Battle(startingWall(),dummies)
+  b.tick({aim:0,fire:true})
+  expect(count(b.wall)).toBe(72)
+  for(let i=0;i<60;i++)b.tick({aim:1,fire:true})
+  expect(b.stats.throws).toBe(3)
+  for(let i=0;i<20;i++)b.tick({aim:1})
+  expect(b.stats.kills).toBe(5) // first heavy penetrates three
+  expect(b.result).toBe('won')
+  expect(count(b.wall)).toBe(69)
+})
+
+import {type Stack} from '../src/siege/wall'
+test('同四砖换底座改变实战效果，右键四秒冷却不吞连发',()=>{
+  function fire(bricks:Stack) {
+    const wave:Spawn[]=[...dummies.map((d):Spawn=>({...d, kind:'ram'})),{...dummies[0],lane:0}]
+    const b=new Battle([[bricks],[],[]],wave)
+    b.tick({aim:1,combo:true,fire:true})
+    for(let i=0;i<36;i++)b.tick({aim:1,combo:true})
+    expect(b.stats.combos).toBe(1)
+    expect(b.stats.throws).toBe(0)
+    expect(b.enemies.some(e=>e.lane===0)).toBe(false)
+    return b
+  }
+  const piercing=fire(['heavy','bomb','bomb','spring'])
+  expect(piercing.stats.explosions).toBe(2)
+  expect(piercing.enemies.filter(e=>e.hp<4).length+5-piercing.enemies.length).toBeGreaterThanOrEqual(3)
+  const shock=fire(['bomb','heavy','bomb','spring'])
+  expect(shock.stats.explosions).toBe(3) // two on the main lane, one on the bounce
+  expect(shock.enemies.some(e=>e.stun>0)).toBe(true)
+  const b=new Battle(startingWall(),dummies)
+  b.tick({aim:1,combo:true,fire:true})
+  b.tick({aim:1,combo:true,fire:true})
+  expect(b.stats).toMatchObject({combos:1,throws:1})
+  expect(count(b.wall)).toBe(67)
+})
+
+test('骷髅撞掉外垛顶，攻城锤撞掉残垛。空路扣耐久，全空还能用投石索',()=>{
+  const line:Spawn[]=Array.from({length:7},(_,i)=>({...dummies[0],progress:1,kind:i===1?'ram':'skull'}))
+  const b=new Battle([[],[['stone','bomb','stone','heavy']],[]],line)
+  b.tick({aim:0})
+  expect(b.stats.lost).toBe(4)
+  expect(b.gate).toBe(0)
+  expect(b.result).toBe('lost')
+  const last=new Battle([[],[],[]],dummies.slice(0,1))
+  for(let i=0;i<40;i++)last.tick({aim:1,fire:true})
+  expect(last.result).toBe('won')
+  expect(last.stats.sling).toBe(1)
+})
+
+import {supply, upgrade, restock, expand} from '../src/siege/wall'
+test('补给先补最薄的墙，溢出全部进备用。拿到的弹簧随本章优先上外垛，章末蓝图仍有',()=>{
+  const wall=startingWall(),blueprint=startingWall()
+  for(let i=0;i<6;i++)take(wall,2,'combo')
+  let reserve=supply(wall,40)
+  expect(count(wall)).toBe(72)
+  expect(reserve).toBe(16)
+  upgrade(wall,'spring',4)
+  upgrade(blueprint,'spring',4)
+  expect(wall[0][5]).toContain('spring')
+  take(wall,0,'combo')
+  reserve=restock(wall,0,5,reserve)
+  expect(reserve).toBe(12)
+  expect(count(wall)).toBe(72)
+  const next=expand(blueprint)
+  expect(count(next)).toBe(84)
+  expect(next.flat(2).filter(x=>x==='spring')).toHaveLength(4)
+  expect(blueprint.flat(2)).toHaveLength(72)
+})
+
+test('奖励立即改变打法，碎石阵加追击，双投不耗第二块，回收架六杀回一砖',()=>{
+  const b=new Battle(startingWall(),Array.from({length:22},(_,i)=>({...dummies[0],progress:.84-i*.04})),5,0,['shards','double','salvage'])
+  for(let i=0;i<110;i++) b.tick({aim:1,combo:i===0,fire:true})
+  expect(b.stats.kills).toBeGreaterThanOrEqual(6)
+  expect(b.stats.echoes).toBe(1)
+  expect(b.stats.recovered).toBe(2)
+  expect(b.effects.filter(e=>e.kind==='chip').length).toBe(4)
+  expect(count(b.wall)+b.reserve).toBe(65)
+})
+
+import {Workshop} from '../src/siege/workshop'
+test('重组支持整垛、单砖、配方复制与撤销。库存不变，试射不会用掉改好的城墙',()=>{
+  const base=expand(startingWall()), workshop=new Workshop(base)
+  const inventory=base.flat(2).sort()
+  workshop.swap({lane:1,col:6},{lane:0,col:0})
+  expect(workshop.wall[0][0]).toEqual(base[1][6])
+  workshop.swap({lane:0,col:0,row:0},{lane:0,col:0,row:1})
+  expect(workshop.wall[0][0][0]).toBe('bomb')
+  workshop.undo()
+  expect(workshop.wall[0][0]).toEqual(base[1][6])
+  const plan:Stack=['heavy','bomb','bomb','spring']
+  expect(workshop.arrange({lane:1,col:6},plan)).toEqual([])
+  expect(workshop.wall[1][6]).toEqual(plan)
+  expect(workshop.wall.flat(2).sort()).toEqual(inventory)
+  expect(workshop.arrange({lane:0,col:6},['spring','spring','spring','spring'])).toHaveLength(2)
+  expect(workshop.wall[1][6]).toEqual(plan)
+  const trial=workshop.trial({lane:1,col:6})
+  expect(trial.flights[0].load.bricks).toEqual(plan)
+  expect(workshop.wall.flat(2).sort()).toEqual(inventory)
+  workshop.reset()
+  expect(workshop.wall).toEqual(base)
+})
+
+import {Campaign} from '../src/siege/campaign'
+import {type Road} from '../src/core/types'
+function fight(b:Battle){
+  for(let i=0;i<80*60 && b.result==='playing';i++){
+    const foe=b.enemies.slice().sort((a,b)=>b.progress-a.progress)[0]
+    const aim:Road=foe?.lane??1
+    b.tick({aim,fire:true,combo:b.enemies.length>=3 && !b.cooldown})
+  }
+  expect(b.result).toBe('won')
+}
+test('连续四场共用奖励，打赢第三场获得 84 块，第四场能用玩家刚砌的第一炮',()=>{
+  const run=new Campaign(45)
+  expect(run.choices).toEqual([])
+  fight(run.battle)
+  const ammo=count(run.battle.wall)+run.battle.reserve
+  expect(run.choices.length).toBe(3)
+  run.choose('spring')
+  expect(count(run.battle.wall)+run.battle.reserve).toBe(ammo+40)
+  expect(run.battle.wall.flat(2).filter(b=>b==='spring').length).toBe(4)
+  fight(run.battle)
+  run.choose('double')
+  expect(run.stage).toBe(2)
+  fight(run.battle)
+  const shop=run.rebuild()
+  expect(count(shop.wall)).toBe(84)
+  const plan:Stack=['bomb','heavy','bomb','spring']
+  shop.arrange({lane:1,col:6},plan)
+  run.deploy(shop)
+  const final=run.battle
+  final.locked=1
+  final.tick({aim:1,combo:true})
+  expect(final.flights[0].load.bricks).toEqual(plan)
+  expect(final.perks).toContain('double')
+  fight(final)
+  expect(run.cleared).toBe(true)
+})
+
+test('准星能锁定同一排左右不同敌人，重压一条路不能让其他攻城锤自行消失',()=>{
+  const b=new Battle(startingWall(),[{...dummies[0],offset:-1},{...dummies[0],offset:1},{...dummies[0],kind:'ram',lane:0,progress:1}])
+  b.tick({aim:1,depth:.72,offset:1.1,fire:true})
+  expect(b.flights[0].target.offset).toBe(1)
+  expect(b.enemies.find(e=>e.kind==='ram')?.progress).toBeLessThan(1)
+})
+
+test('抽底战报单独统计主弹、追加爆炸、碎片和跳弹，不计入紧随其后的连投',()=>{
+  const wall:Wall=[[['heavy','bomb','stone','spring']],[],[['stone','stone']]]
+  const b=new Battle(wall,[...dummies,{...dummies[0],lane:0}])
+  b.tick({aim:1,combo:true})
+  for(let i=0;i<30;i++)b.tick({aim:1,fire:true})
+  expect(b.lastCombo).toMatchObject({name:'穿甲连爆',kills:5,damage:5})
+  expect(b.stats.kills).toBe(6)
+})

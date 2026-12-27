@@ -1,0 +1,81 @@
+import {$,icon,stageNames,trophy,prizes} from './art'
+import type {Campaign} from './campaign'
+import {count} from './wall'
+import notices from '../notices.txt?raw'
+
+const panel=$<HTMLDialogElement>('modal')
+export function showPanel(name:string,html:string){
+  panel.className=name
+  panel.innerHTML=html
+  if(!panel.open)panel.showModal()
+  panel.scrollTop=0
+  panel.focus({preventScroll:true})
+}
+export function closePanel(){panel.close();panel.innerHTML=''}
+export const action=(id:string,title:string,primary=false)=>`<button data-do="${id}" class="${primary?'primary':''}">${title}</button>`
+const x=action('back',icon('cross'))
+const badge=(s:string)=>`<div class="strap"><span>${s}</span></div>`
+const stats=(kills:number,combos:number,explosions:number)=>`<div class="stats"><strong>击破 <b>${kills}</b></strong><strong>抽底 <b>${combos}</b></strong><strong>爆炸 <b>${explosions}</b></strong></div>`
+export function endPanel(run:Campaign){
+  const b=run.battle,s=b.stats
+  if(b.result==='lost'){
+    showPanel('summary',`${trophy('broken')}${badge('第 '+(run.stage+1)+' 战 · '+stageNames[run.stage])}
+    <h2>城门失守</h2><p>空路受击会扣耐久，优先打掉反复冲锋的攻城锤。</p>
+    ${stats(s.kills,s.combos,s.explosions)}
+    <div class="dialogButtons">${action('new','从头再来')}${run.stage===3?action('work','重新砌墙'):''}${action('retry','重试本场',true)}</div>`)
+    return
+  }
+  if(run.choices.length){
+    const n=count(b.wall)+b.reserve
+    showPanel('rewards',`${badge('第 '+(run.stage+1)+' 战 · 胜利')}<h2>挑一件战利品</h2>
+      <p>击破 ${s.kills} 名敌人　·　基础补给 <b>+40 砖</b>　·　补给后共 ${n+40} 砖</p>
+      <div class="cards">${run.choices.map(r=>{
+        const prize=prizes[r]
+        return `<button class="reward" data-prize="${r}"><span class="seal">${prize.tag}</span>
+          ${trophy(r)}<strong>${prize.name}</strong><span class="explain">${prize.desc}</span>
+          <span class="pick">选择 ${icon('advance')}</span></button>`
+      }).join('')}</div><div class="footnote">下一战 · ${stageNames[run.stage+1]}　/　选择后可先查看新墙，再开战</div>`)
+    return
+  }
+  if(run.stage===2){
+    showPanel('summary',`${trophy('crown')}${badge('第一章 · 告捷')}<h2>铁冠王倒下了</h2>
+      <p>每路扩建一垛，本局的特效砖全部归还。<br>新城墙可装 <b>84 块砖</b>${run.rewards.includes('spring')?'。':'，另有 2 块弹簧砖替换石砖。'}</p>
+      ${stats(s.kills,s.combos,s.explosions)}<div class="dialogButtons">${action('work','自由重组 '+icon('advance'),true)}</div>`)
+    return
+  }
+  const all=run.history.concat(s)
+  const sum=(key:keyof typeof s)=>all.reduce((total,entry)=>total+entry[key],0)
+  showPanel('summary',`${trophy('flag')}${badge('四战全胜')}<h2>守住了最后一砖！</h2>
+    <p>城门剩余 ${b.gate} 点耐久，城墙还留着 ${count(b.wall)} 块砖。</p>
+    ${stats(sum('kills'),sum('combos'),sum('explosions'))}
+    <div class="collection">${run.rewards.map(r=>`<span class="seal">${prizes[r].name}</span>`).join('')}</div>
+    <div class="dialogButtons">${action('work','重组再战第四场')}${action('new','再来一局',true)}</div>`)
+}
+
+export function pausePanel(run:Campaign){
+  const lifted=run.rewards.map(r=>prizes[r].name).join(' · ')
+  showPanel('summary',`${badge('第 '+(run.stage+1)+' 战 · '+stageNames[run.stage])}<h2>战斗暂停</h2>
+    <p>${lifted||'按住左键连投，右键整垛抽底。'}</p>
+    <div class="pauseActions">${action('back','继续游戏',true)}${action('help','查看玩法')}${action('retry','重试本场')}${run.stage===3?action('work','重新砌墙'):''}${action('confirm','从头再来')}</div>`)
+}
+export function confirmPanel(){
+  showPanel('summary',`<h2>重新开始四场战斗？</h2><p>当前进度和本局奖励会被清空。</p><div class="dialogButtons">${action('menu','取消')}${action('new','重新开始',true)}</div>`)
+}
+export function helpPanel(){
+  showPanel('help',`<div class="row"><h2>城墙就是弹药</h2>${x}</div>
+    <div class="lessons">
+    <p><b>左键按住连投</b>　移动准星扫射。没瞄到敌人就停火。触屏按住敌阵拖动。</p>
+    <p><b>右键或空格抽底</b>　整垛合成一炮，冷却 4 秒。底砖决定主效果，上层砖提供附加效果。触屏可点下方抽底键。</p>
+    <p><b>取砖与瞄准分开</b>　每路从左端顶部连投，右端抽底。点城门上的路名或按 1 / 2 / 3 固定来源。再点一次或按 Q 恢复自动。</p>
+    </div>
+    <div class="reference"><div>砖块</div><div>单投 / 底砖</div><div>上层附加</div>
+    ${[['stone','石砖','单体直击','追敌碎片'],['heavy','重砖','贯穿 3 人','震晕'],['bomb','火药','范围爆炸','追加爆炸'],['spring','弹簧','击退','弹到邻路']].map(([type,name,main,extra])=>`<div><span class="sample ${type}"></span>${name}</div><div>${main}</div><div>${extra}</div>`).join('')}</div>
+    <div class="lessons"><p><b>保住城门</b>　骷髅撞掉一砖，攻城锤反复撞掉整垛。空路再受击会扣耐久。全墙打空后，按住左键用投石索。</p>
+    <p><b>连战四场</b>　前两战后补 40 砖、选一件奖励。备用砖在整垛耗尽时自动补入，章末清空。第三战后自由砌墙，第四战检验你的组合。</p></div>
+    <div class="row"><button data-do="notices">制作与许可</button>${action('back','明白了',true)}</div>`)
+  panel.querySelector('button')!.setAttribute('aria-label','关闭玩法')
+}
+export function credits(){
+  showPanel('help',`<div class="row"><h2>制作与许可</h2>${action('help','返回玩法')}</div><p>角色与场景素材来自 Kay Lousberg 的 KayKit Skeletons、Adventures、Medieval Hexagon。音效取自 Kenney Starter Kit City Builder。以上素材为 CC0。</p><pre></pre>`)
+  panel.querySelector('pre')!.textContent=notices
+}

@@ -1,0 +1,411 @@
+import './style.css'
+import {Sound} from '../audio/sound'
+import {roads,type Road} from '../core/types'
+import {SiegeBoard,pointOnLane} from './board'
+import {Campaign, type Reward} from './campaign'
+import {$,stageNames,icon,mini,intros,laneNames,prizes} from './art'
+import {count,end,size} from './wall'
+import {recipe,blockNames} from './recipe'
+import {hz,health,type Input} from './battle'
+import {Feedback,type Cursor} from './feedback'
+import {closePanel,endPanel,helpPanel,confirmPanel,credits,pausePanel} from './panels'
+import {Bench} from './bench'
+
+type Mode='loading'|'ready'|'playing'|'result'|'workshop'|'trial'
+const sound=new Sound()
+const marks=$<HTMLCanvasElement>('marks')
+const panel=$<HTMLDialogElement>('modal')
+const attack=$<HTMLButtonElement>('attack')
+const board=new SiegeBoard($<HTMLCanvasElement>('world'))
+const feedback=new Feedback(marks)
+const narrow=matchMedia('(max-width:680px)')
+const coarse=matchMedia('(pointer:coarse)')
+const reduced=matchMedia('(prefers-reduced-motion:reduce)')
+const desktopKeys=$('shortcuts').innerHTML
+const touchMode=()=>narrow.matches||coarse.matches
+let run=new Campaign(Math.floor(Math.random()*65536))
+let bench:Bench|undefined
+let battle=run.battle
+let mode:Mode='loading'
+let cursor:Cursor|undefined
+let pointer=-1,held=false,press=false,combo=false
+let lastAim:Input={aim:1,depth:1}
+let openingLane:Road|undefined
+let pendingFirst:Road|undefined
+let last=0,accumulator=0,previousHUD='',lastDraw=0,resultTime=0
+let fromPause=false
+let alertUntil=0
+let hadBoss=false
+let effectIdx=0
+let lastAuto=0
+const esc=()=>{held=press=combo=false;pointer=-1;cursor=undefined}
+const live=()=>mode==='playing'||mode==='trial'
+const now=()=>performance.now()
+
+function notify(message:string,life=1300){
+  $('alert').textContent=message
+  alertUntil=now()+life
+}
+function html(id:string,content:string){
+  const el=$(id)
+  if(el.dataset.content===content)return
+  el.dataset.content=content
+  el.innerHTML=content
+}
+function updateControls(){
+  $('shortcuts').innerHTML=touchMode()
+    ?`<div>${icon('aim')}按住敌人拖动连投，点「抽底」发射组合</div><div>${icon('bricks')}点城门路名切换取砖来源，再点取消</div>`
+    :desktopKeys
+  previousHUD=''
+}
+narrow.addEventListener('change',updateControls)
+coarse.addEventListener('change',updateControls)
+function setMode(next:Mode){
+  mode=next
+  esc()
+  last=lastDraw=accumulator=0
+  previousHUD=''
+  document.body.classList.toggle('inShop',mode==='workshop')
+  document.body.classList.toggle('play',mode==='playing')
+  $('workshop').hidden=mode!=='workshop'
+  $('alert').textContent=''
+  if(panel.open)closePanel()
+  const stage=mode==='workshop'||mode==='trial'?3:run.stage
+  $('steps').innerHTML=stageNames.map((v,i)=>`<div class="step ${i===stage?'current':i<stage?'done':''}"><i>${i<stage?icon('check'):i===2?icon('crown'):i+1}</i>${v}</div>`).join('')
+  $('pause').hidden=mode==='workshop'||mode==='trial'
+  $('lanes').hidden=mode==='trial'
+  $('shortcuts').hidden=mode==='trial'
+  updateControls()
+}
+
+function ready(){
+  battle=run.battle
+  setMode('ready')
+  effectIdx=0
+  hadBoss=false
+  lastAim={aim:1,depth:1}
+  pendingFirst=run.stage===3?openingLane:undefined
+  battle.locked=pendingFirst
+  battle.tick({aim:1})
+  attack.disabled=false
+  refresh()
+}
+function start(){
+  if(mode!=='ready')return
+  setMode('playing')
+  sound.unlock()
+  sound.play('pick')
+  if(run.stage===0)notify(touchMode()?'拖动连投 · 点抽底打出组合':'按住左键连投 · 右键抽底',1800)
+  else if(run.stage===3)notify('瞄准中路，试试刚砌好的组合！',1750)
+  refresh()
+}
+function openBench(){
+  if(!bench){
+    bench=new Bench(run.rebuild(),trial,deploy,()=>sound.play('pick'))
+    if(openingLane!==undefined){
+      bench.first=openingLane
+      bench.focus={lane:openingLane,col:6}
+    }
+  }
+  setMode('workshop')
+  bench.render()
+  scrollTo(0,0)
+}
+function deploy(){
+  if(!bench)return
+  run.deploy(bench.shop)
+  openingLane=bench.first
+  bench=undefined
+  ready()
+  scrollTo(0,0)
+  sound.play('win')
+}
+function trial(){
+  if(!bench)return
+  battle=bench.shop.trial(bench.focus)
+  setMode('trial')
+  scrollTo(0,0)
+  effectIdx=0
+  sound.play('break')
+  refresh()
+}
+
+function lock(lane?:Road){
+  const b=battle
+  if(mode!=='ready'&&mode!=='playing')return
+  if(lane!==undefined && !size(b.wall[lane])){notify('这一路已没有砖');return}
+  pendingFirst=undefined
+  b.locked=lane===b.locked?undefined:lane
+  sound.play('pick')
+  notify(b.locked===undefined?'自动选择砖最多的一路':'从'+laneNames[b.locked]+'取砖 · 再按一次解除')
+  refresh()
+}
+function refresh(){
+  const b=battle,s=b.stats,ammo=count(b.wall),preview=mode==='trial'
+  const king=b.enemies.find(e=>e.kind==='king')
+  if(king&&!hadBoss){
+    notify('铁冠王登场 · 集火中路！',1850)
+    hadBoss=true
+    sound.play('blast')
+  }
+  $('boss').hidden=!king
+  if(king){
+    $('boss').querySelector('i')!.style.width=100*king.hp/health.king+'%'
+    $('boss').querySelector('strong')!.textContent=king.hp+' / '+health.king
+  }
+  const key=[b.frame>>2,b.locked,ammo,b.reserve,s.throws,s.combos,s.kills,s.lost,b.gate,b.enemies.length,mode].join('/')
+  if(previousHUD===key)return
+  previousHUD=key
+  html('hp',Array.from({length:5},(_,i)=>i<b.gate?icon('shield'):'<svg class="down"><use href="#shield"/></svg>').join(''))
+  $('hp').setAttribute('aria-label','耐久 '+b.gate+' / 5')
+  $('count').textContent=String(preview&&bench?count(bench.shop.wall):ammo)
+  $('reserve').textContent=b.reserve?'备用 +'+b.reserve:''
+  $('kills').textContent=String(s.kills)
+  const duration=b.schedule.at(-1)!.time
+  const progress=b.result==='won'?100:Math.min(96,Math.round(b.seconds*95/(duration+3)))
+  $('status').textContent=preview?'无损试射':mode==='ready'?'准备迎战':mode==='result'?(b.result==='won'?'战斗胜利':'城门失守'):b.seconds<duration?'敌潮 '+progress+'%':'最后一波'
+  $('percent').style.width=(preview?100:mode==='ready'?0:progress)+'%'
+  for(const lane of roads){
+    const el=$('lanes').children[lane] as HTMLButtonElement
+    const n=size(b.wall[lane])
+    el.classList.toggle('locked',b.locked===lane)
+    el.classList.toggle('empty',n===0)
+    el.setAttribute('aria-pressed',String(b.locked===lane))
+    el.querySelector('span')!.textContent=n?String(n):'空'
+  }
+  const from=b.source(true),line=b.wall[from],stack=line[end(line,true)]
+  const perkInfo=b.perks.map(k=>prizes[k].name).join(' · ')
+  let text=''
+  if(stack && !preview){
+    const r=recipe(stack)
+    const plus=b.perks.includes('shards')?' · 碎石阵':''
+    text=mini(stack)+`<div><strong>${r.name}</strong><em>${laneNames[from]}抽底</em><p>${r.details.join(' · ')}${plus}</p></div>`
+  }else if(!preview)text='<div><strong>紧急投石索</strong><p>按住左键仍可攻击</p></div>'
+  html('loadout',text)
+  $('loadout').hidden=!text
+  if(preview){
+    attack.disabled=false
+    const fired=bench!.shop.wall[bench!.focus.lane][bench!.focus.col]
+    const msg=recipe(fired).name+'　击破 '+s.kills+' 个 · '+s.damage+' 伤害'
+    html('mission','<button data-again="true">再试一炮</button><small>'+msg+'</small>')
+    html('attack','返回工坊')
+    attack.classList.remove('waiting')
+    return
+  }
+  const label=run.stage===2?'首领战':'第 '+(run.stage+1)+' 战'
+  let caption=intros[run.stage]
+  if(touchMode()&&run.stage===0)caption='按住敌人连投，点抽底打出组合炮。'
+  if(mode==='playing'){
+    const feeding=b.source(),feed=b.wall[feeding]
+    const next=feed[end(feed,false)]?.at(-1)
+    const extra=perkInfo|| (touchMode()?'点抽底发射组合':'右键或空格抽底')
+    caption=ammo?((b.locked!==undefined?'锁定':'自动')+' · '+laneNames[feeding]+'连投'+(next?'「'+blockNames[next]+'」':'')+' · '+extra):'注意城门，优先击破攻城锤！'
+  }
+  html('mission',`<div class="headline"><span class="seal ${run.stage===2?'red':''}">${label}</span><strong>${stageNames[run.stage]}</strong></div><p>${caption}</p>`)
+  const waiting=mode==='playing'&&b.cooldown>0
+  attack.classList.toggle('waiting',waiting)
+  attack.style.setProperty('--cool',(1-b.cooldown/4)*100+'%')
+  attack.disabled=mode==='result'||mode==='playing'&&!ammo
+  html('attack',mode==='ready'?(run.stage===0?'开始迎战':'开战')+' '+icon('advance'):waiting?'冷却 '+b.cooldown.toFixed(1)+' 秒':icon('spark')+' 抽底')
+}
+function aimAt(e:PointerEvent|MouseEvent){
+  const rect=marks.getBoundingClientRect()
+  const x=(e.clientX-rect.left)/rect.width,y=(e.clientY-rect.top)/rect.height
+  const {aim,depth}=pointOnLane(x,y)
+  const offset=(x-.5)*26-(aim-1)*6.3
+  lastAim={aim,depth,offset}
+  cursor={...lastAim,x,y}
+}
+function charge(){
+  if(mode!=='playing')return
+  if(battle.cooldown>0){notify('抽底冷却中',530);return}
+  if(!battle.target(lastAim.aim)){
+    const nearest=battle.enemies.slice().sort((a,b)=>b.progress-a.progress)[0]
+    if(!cursor && nearest)lastAim={aim:nearest.lane,depth:nearest.progress}
+    else {notify('瞄准有敌人的路',720);return}
+  }
+  combo=true
+}
+marks.oncontextmenu=e=>e.preventDefault()
+marks.onpointerdown=e=>{
+  if(e.button!==0&&e.button!==2)return
+  if(mode==='ready')start()
+  if(mode!=='playing'||pointer!==-1&&pointer!==e.pointerId)return
+  sound.unlock()
+  aimAt(e)
+  if(e.button===0){
+    pointer=e.pointerId
+    marks.setPointerCapture(pointer)
+    held=press=true
+  }else charge()
+}
+marks.onpointermove=e=>{
+  if(mode!=='playing'||pointer!==-1&&e.pointerId!==pointer)return
+  aimAt(e)
+  // Pointer events report a chorded second button as a move, not another down.
+  if(e.pointerType==='mouse'&&e.button===2&&(e.buttons&2))charge()
+  if(e.pointerType==='mouse'&&e.button===0){
+    held=!!(e.buttons&1)
+    if(held)press=true
+  }
+}
+marks.onpointerup=e=>{
+  if(e.pointerId!==pointer&&pointer!==-1)return
+  pointer=-1
+  held=false
+  if(e.pointerType!=='mouse')cursor=undefined
+}
+marks.onpointerleave=()=>{if(!held)cursor=undefined}
+marks.onpointercancel=esc
+marks.onlostpointercapture=()=>{pointer=-1;held=false}
+$('lanes').innerHTML=roads.map(l=>`<button data-lane="${l}" style="--x:${50+(l-1)*6.3/26*100}%" title="锁定或解除取砖来源（${l+1}）"><small>${l+1}</small>${laneNames[l]}<span></span></button>`).join('')
+$('lanes').onclick=e=>{
+  const btn=(e.target as HTMLElement).closest<HTMLButtonElement>('button')
+  if(btn)lock(Number(btn.dataset.lane) as Road)
+}
+attack.onclick=()=>{
+  if(mode==='ready')start()
+  else if(mode==='trial')openBench()
+  else charge()
+}
+$('mission').onclick=e=>{if(mode==='trial'&&(e.target as HTMLElement).closest('[data-again]'))trial()}
+
+function panelBack(){
+  if(panel.classList.contains('summary')&&mode==='result'||panel.classList.contains('rewards'))return
+  if(fromPause&&panel.classList.contains('help')){pausePanel(run);fromPause=false;return}
+  closePanel()
+  last=lastDraw=0
+}
+function pause(){
+  if(['loading','result','workshop','trial'].includes(mode)||panel.open)return
+  esc()
+  fromPause=false
+  pausePanel(run)
+}
+panel.oncancel=e=>{e.preventDefault();panelBack()}
+panel.onclick=e=>{
+  const button=(e.target as HTMLElement).closest<HTMLButtonElement>('button')
+  if(!button)return
+  sound.unlock()
+  const reward=button.dataset.prize as Reward|undefined
+  if(reward&&run.choices.includes(reward)){
+    run.choose(reward)
+    ready()
+    sound.play('win')
+    notify('已选择 · '+prizes[reward].name,2300)
+    return
+  }
+  switch(button.dataset.do){
+    case 'back':panelBack();break
+    case 'menu':pausePanel(run);break
+    case 'help':fromPause=fromPause||panel.classList.contains('summary');helpPanel();break
+    case 'notices':credits();break
+    case 'confirm':confirmPanel();break
+    case 'work':openBench();break
+    case 'retry':run.retry();ready();break
+    case 'new':run=new Campaign(run.seed+1);openingLane=undefined;bench=undefined;ready();break
+  }
+}
+$('pause').onclick=pause
+$('guide').onclick=()=>{esc();fromPause=false;helpPanel()}
+$('sound').onclick=()=>{
+  sound.enabled=!sound.enabled
+  sound.unlock()
+  sound.play('pick')
+  $('sound').setAttribute('aria-label',sound.enabled?'静音':'开启音效')
+  $('sound').innerHTML=icon(sound.enabled?'soundOn':'soundOff')
+}
+window.addEventListener('keydown',e=>{
+  if(panel.open||e.ctrlKey||e.metaKey||e.altKey||mode==='loading')return
+  if(e.code==='Escape'||e.code==='KeyP'){
+    if(mode==='trial')openBench()
+    else pause()
+    return
+  }
+  if(mode==='workshop'||mode==='trial')return
+  if(e.code==='Space'){
+    e.preventDefault()
+    if(!e.repeat)mode==='ready'?start():charge()
+  }
+  if(e.code==='KeyQ')lock()
+  if(['Digit1','Digit2','Digit3'].includes(e.code)&&!e.repeat)lock((Number(e.code.at(-1))-1) as Road)
+})
+window.addEventListener('blur',()=>{if(mode==='playing')pause();else esc()})
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode==='playing')pause()})
+
+function tick(){
+  const b=battle
+  if(mode==='trial'){
+    if(b.frame<108)b.tick({aim:1})
+    return
+  }
+  const beforeFire=b.stats.throws+b.stats.sling,beforeCombo=b.stats.combos
+  const prior=b.lastCombo
+  b.tick({...lastAim,fire:held||press,combo})
+  press=combo=false
+  if(b.lastCombo && b.lastCombo!==prior){
+    const {name,kills,damage}=b.lastCombo
+    notify(name+(damage?'  ·  击破 '+kills+'  ·  '+damage+' 伤害':'  ·  目标已清空'),1280)
+  }
+  if(b.stats.combos!==beforeCombo){
+    sound.play('break')
+    const shot=b.flights.find(f=>f.combo)
+    if(shot)notify(recipe(shot.load.bricks).name+'！',830)
+    if(pendingFirst!==undefined){pendingFirst=undefined;b.locked=undefined}
+  }
+  if(b.stats.throws+b.stats.sling>beforeFire)sound.play('throw')
+  if(b.locked!==undefined && !size(b.wall[b.locked])){
+    b.locked=undefined
+    pendingFirst=undefined
+    notify('此路已空，自动换路',1100)
+  }
+  if(b.result!=='playing'){
+    setMode('result')
+    resultTime=now()
+    sound.play(b.result==='won'?'win':'lose')
+  }
+}
+
+function draw(t:number){
+  requestAnimationFrame(draw)
+  if(mode==='loading'||mode==='workshop'||document.hidden||panel.open){last=0;return}
+  if(t>alertUntil&&$('alert').textContent)$('alert').textContent=''
+  const delta=Math.min(.2,Math.max(0,last?(t-last)/1000:0))
+  last=t
+  if(live()){
+    accumulator+=delta*hz
+    while(accumulator>=1&&live()){
+      accumulator--
+      tick()
+    }
+  }
+  if(mode==='result'&&t-resultTime>=660){endPanel(run);return}
+  if(!live()&&lastDraw&&t-lastDraw<50)return
+  if(mode==='trial'&&battle.frame>=108&&lastDraw&&t-lastDraw<62)return
+  const b=battle
+  let shake=0
+  while(effectIdx<b.effects.length){
+    const effect=b.effects[effectIdx++]
+    if(effect.kind==='crash'||effect.kind==='breach'){shake=3;sound.play('break')}
+    if(effect.kind==='blast'){shake=2;sound.play('blast')}
+    if(effect.kind==='hit'&&t-lastAuto>68){lastAuto=t;sound.play('hit')}
+  }
+  if(shake&&!reduced.matches)$('field').animate([
+    {transform:'translateY('+shake+'px)'},{transform:'translateY(-1px)'},{transform:'none'}
+  ],{duration:100})
+  refresh()
+  const elapsed=lastDraw?Math.min(.16,(t-lastDraw)/1000):0
+  lastDraw=t
+  board.render(b,elapsed,cursor?.aim,mode==='ready')
+  feedback.draw(b,cursor)
+}
+async function init(){
+  await board.init()
+  ready()
+  draw(now())
+  $('boot').hidden=true
+}
+init().catch(e=>{
+  $('boot').textContent='3D 沙盘加载失败。请用启用硬件加速的 Chrome 或 Edge 打开。'+e.message
+  console.error(e)
+})

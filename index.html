@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#faf4df">
+<title>拆东墙 · 最后一砖 | 微缩守城</title>
+</head>
+<body>
+<svg class="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<symbol id="castle" viewBox="0 0 62 60">
+<g stroke="#203334" stroke-linejoin="round" stroke-width="3">
+<path d="M29 25V3"/><path fill="#e95637" d="M30 3q9-3 23 4l-7 3 5 6q-14-6-21-2Z"/>
+<path fill="#d3b77d" d="M17 21h25v30H17z"/><path fill="#fff3c7" d="M4 15h6v6h5v-6h6v14l-3 3v17H7V32l-3-3zM39 15h6v6h5v-6h6v14l-3 3v17H42V32l-3-3z"/>
+<path fill="#ffcf61" d="M16 31h6v6h5v-6h6v6h5v-6h6v21H16Z"/>
+<path d="M26 52v-7a4 4 0 0 1 8 0v7M4 52h53" fill="#203334" stroke-linecap="round"/></g>
+</symbol>
+<symbol id="reset" viewBox="0 0 24 24"><path d="M4 11a8.5 8.5 0 1 1 2 7M4 4v7h7"/></symbol>
+<symbol id="help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 3q-1 .5-1 2m0 3h.01"/></symbol>
+<symbol id="menu" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></symbol>
+<symbol id="flag" viewBox="0 0 24 24"><path d="M5 22V3q4-2 8 0t8 0v10q-4 2-8 0t-8 0" fill="#ef6845"/></symbol>
+<symbol id="bricks" viewBox="0 0 24 24"><path d="M6 4h12v8H6zM2 12h20v8H2zm10 0v8"/></symbol>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M5 5l7 7-7 7m8-14 7 7-7 7"/></symbol>
+<symbol id="aim" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M2 12h5m10 0h5M12 2v5m0 10v5"/></symbol>
+<symbol id="sword" viewBox="0 0 24 24"><path d="M4 20L20 4l-1 5L9 19M4 14l6 6M4 4l16 16m0-6-6 6"/></symbol>
+<symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v6l4 2"/></symbol>
+</svg>
+<main>
+<header>
+  <h1><svg><use href="#castle"/></svg>拆东墙 <small>最后一砖</small></h1>
+  <nav aria-label="选择关卡"><button>教学一</button><button>教学二</button><button>五波守城</button></nav>
+  <div class="tools">
+    <button id="view" aria-label="切换战场视图">2D</button>
+    <button id="mute" title="关闭音效" aria-label="静音" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 9h5l5-5v16l-5-5H3z"/><path class="volume" d="M16 9q3 3 0 6m3-9q5 6 0 12"/><path class="silent" d="M16 9l6 6m0-6-6 6"/></svg></button>
+    <button id="rules"><svg><use href="#help"/></svg>玩法</button>
+    <button id="options" aria-label="选项与录像" title="选项与录像"><svg><use href="#menu"/></svg></button>
+  </div>
+</header>
+<section class="frame">
+  <div class="hud">
+    <div><svg><use href="#flag"/></svg><b id="wave"></b><span id="name"></span></div>
+    <div><svg><use href="#bricks"/></svg><span id="countLabel">余砖</span><b id="count"></b></div>
+    <div><span id="actionLabel">可投掷</span><span id="ammo"></span></div>
+    <button id="undo" hidden><svg><use href="#reset"/></svg>撤销换位</button>
+    <button id="edit" hidden>改蓝图</button>
+    <button id="restart"><svg><use href="#reset"/></svg>重开</button>
+  </div>
+  <div id="board">
+    <div class="columns">
+      <strong><svg><use href="#sword"/></svg>前排 <small>本波撞墙</small></strong>
+      <strong><svg><use href="#clock"/></svg>后排 <small>下波推进</small></strong>
+    </div>
+    <div class="labels"><span>左路</span><span>中路</span><span>右路</span></div>
+    <div class="measure" aria-hidden="true"><span>4</span><span>3</span><span>2</span><span>1</span></div>
+    <div id="scene"></div>
+    <div id="result" hidden>
+      <article><h2></h2><p></p><div><button id="replan" hidden>调整蓝图</button><button id="retry">再来一局</button><button id="next" class="primary">下一关</button></div></article>
+    </div>
+  </div>
+  <footer>
+    <div class="notice"><svg><use href="#aim"/></svg><div aria-live="polite"><b id="tip"></b><p id="detail"></p></div></div>
+    <button class="primary" id="begin" hidden><span>开战</span><svg><use href="#sword"/></svg></button>
+    <button class="primary" id="end">收手 <svg><use href="#arrow"/></svg></button>
+  </footer>
+</section>
+<div class="legend">
+  <div><img alt="" id="stone"><span><b>普通砖</b>三、四层可打后排</span></div>
+  <div><img alt="" id="heavy"><span><b>重砖</b>贯穿 3 个敌人</span></div>
+  <div><img alt="" id="skull"><span><b>骷髅</b>拆顶砖</span></div>
+  <div><img alt="" id="ram"><span><b>攻城锤</b>撞底砖</span></div>
+</div>
+</main>
+<dialog id="guide">
+  <form method="dialog"><button aria-label="关闭">×</button></form>
+  <h2>守住最后一砖</h2>
+  <p><b>战前蓝图</b>　五波守城开局前，可把一块红色重砖与任意一块普通砖互换。同路或跨路都可以，每路始终四层。撤销后可重新选择，也可以直接开战。</p>
+  <p>拖砖砸向任一路的敌人，也可以先点砖再点敌人。拖回城墙、右键或 Esc 可取消。点击演出可加速。</p>
+  <p><b>先看高度</b>　从底层数，普通砖在第 3、4 层可狙击后排。重砖从前往后贯穿，前排空时可直接打后排。</p>
+  <p id="collapse"></p>
+  <p><b>何时收手</b>　用完投掷、没有可投目标或主动收手后，前排逐个撞墙，后排推进。骷髅拆顶，攻城锤撞底也会碎砖，但不会触发落石。</p>
+  <p><b>胜负</b>　空路被撞、全墙耗尽或终波后排仍有敌人都会失败。守到最后，至少留一块砖就能插旗。</p>
+</dialog>
+<dialog id="settings">
+  <form method="dialog"><button aria-label="关闭">×</button></form>
+  <h2>选项与录像</h2>
+  <div class="experiment"><p>五波守城 · 坍塌对照测试</p>
+  <select id="mode" aria-label="坍塌规则"><option value="rubble_surge">落差坍塌与落石</option><option value="fixed_one">固定额外碎一砖</option></select>
+  <button id="apply" class="primary">布置五波守城</button></div>
+  <p>保存本局所有操作，或导入录像恢复局面。</p>
+  <button id="save">导出录像</button> <button id="load">导入录像</button>
+  <button id="observations" hidden>导出本轮试玩记录</button>
+  <input id="file" type="file" accept=".json" hidden><p id="error" role="alert"></p>
+  <details><summary>制作素材与开源许可</summary>
+    <p>角色与城堡采用 Kay Lousberg 的 KayKit Skeletons、Adventurers 和 Medieval Hexagon Pack。音效改编自 Kenney Starter Kit City Builder。以上素材均采用 CC0 1.0。</p>
+    <pre style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px" id="notices"></pre>
+  </details>
+</dialog>
+<script type="module" src="/src/ui/main.ts"></script>
+</body>
+</html>
