@@ -41,4 +41,6 @@ npm run dev
 
 ## Pages 与离线分发
 
-运行 `npm run release:siege`、`npm run build`、`npm run stage:pages`，在 `dist-pages/` 检查双入口门户、新战役和经典版。PR 和 main 提交只验证并提供离线构建产物。维护者决定上线时，在仓库 Pages 设置中选择 GitHub Actions，再从 main 手动运行 **Check and package wall**。根路径为双模式门户，`/siege.html` 直达新战役，`/classic.html` 打开经典版。
+运行 `npm run release:siege`、`npm run build`、`npm run stage:pages`，在 `dist-pages/` 检查双入口门户、新战役和经典版。PR 和 main 提交只验证并提供离线构建产物。维护者决定上线时，在仓库 Pages 设置中选择 GitHub Actions，再从 main 手动运行 **Check and package wall**。根路径为双模式门户，可直接选轻量 2D 或平面棋盘。`/siege.html` 直达新战役，`/classic.html` 打开经典版。
+
+浏览器回归使用独立的 Python Playwright 环境和 Chromium。可设置 `WALL_CHROMIUM` 指向本机浏览器。在完成构建和 `stage:pages` 后，运行 `python scripts/smoke.py`、`python scripts/entry_smoke.py`、`python scripts/touch_smoke.py`、`python scripts/idle_smoke.py`、`python scripts/classic_smoke.py`。设置 `WALL_3D=1` 可在 WebGL 2 重跑第一项。

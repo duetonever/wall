@@ -1,16 +1,69 @@
 <!doctype html>
 <html lang="zh-CN">
+<head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f6efd8">
 <title>拆东墙 · 选择玩法</title>
 <style>
-body{margin:auto;padding:8vh 6vw;max-width:48rem;background:#fff5db;color:#193a34;font:18px/1.6 system-ui}
-a{display:block;color:inherit;padding:1.2em;margin:1.2em 0;border:3px solid;border-radius:1em;text-decoration:none;box-shadow:0 5px}
-a:first-of-type{background:#ffc74b}strong{display:block;font-size:1.4em}
-a:focus-visible,a:hover{outline:3px solid #ce4920;outline-offset:5px}
+*{box-sizing:border-box}
+body{margin:0;min-height:100svh;display:grid;place-items:center;background:radial-gradient(#ac834126 .8px,transparent 1px) 0 0/7px 7px,#f6efd8;color:#192f31;font:16px/1.55 system-ui,sans-serif}
+main{width:min(92%,810px);padding:32px 0}
+h1,h2,p{margin:0}h1,h2{font-family:STKaiti,KaiTi,serif;line-height:1.2}
+h1{display:flex;align-items:center;gap:10px;font-size:clamp(40px,6vw,55px);letter-spacing:-.04em}
+h1 svg{width:1.3em;height:1.3em}
+header p{font-size:18px;margin-top:10px}
+section{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin:26px 0 22px}
+article{display:flex;flex-direction:column;align-items:flex-start;background:#fff9e7;border:3px solid;border-radius:18px;box-shadow:0 4px #192f31;padding:24px}
+article:first-child{background:#ffdb80}
+small{font-size:14px;font-weight:750;color:#205c50}
+h2{margin:12px 0;font-size:30px}
+article p{flex:1;max-width:20em}
+a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;color:#205c50;font-weight:700;text-underline-offset:4px}
+a:first-of-type{margin:22px 0 3px;background:#183c39;color:#fff9e7;justify-content:space-between;align-self:stretch;padding:10px 16px;border-radius:10px;font-size:18px;text-decoration:none;box-shadow:0 3px #0a2525}
+a:first-of-type::after{content:'→';font:700 23px system-ui;color:#ffd160}
+a:hover,a:focus-visible{outline:3px solid #b43b21;outline-offset:3px}
+footer{font-size:14px;color:#625944}
+@media(max-width:630px){
+ main{padding:20px 0}
+ header p{font-size:16px}
+ section{grid-template-columns:1fr;gap:16px;margin:18px 0}
+ article{padding:16px 18px 6px}
+ h2{font-size:25px;margin:6px 0}
+ article p{max-width:none;font-size:15px}
+ a:first-of-type{margin-top:12px;font-size:16px}
+ a:last-child{font-size:14px}
+}
 </style>
-<h1>拆东墙</h1>
-<p>城墙就是弹药。你会为下一次进攻留下哪块砖？</p>
-<a href="siege.html"><strong>砖雨围城 →</strong>实时守城 · 抽底发炮，战后自由砌墙</a>
-<a href="classic.html"><strong>五波守城 →</strong>经典回合解谜 · 三关挑战，支持录像回放</a>
+</head>
+<body>
+<main>
+<header>
+  <h1><svg aria-hidden="true" viewBox="0 0 72 68" stroke="currentColor" stroke-width="3" stroke-linejoin="round">
+    <path d="M31 26V4"/><path fill="#e75131" d="M31 5q10-6 26 2l-8 3 7 8q-11-6-25-2Z"/>
+    <path fill="#ffcb55" d="M17 24h38v38H17z"/>
+    <path fill="#fff7e1" d="M4 17h7v7h5v-7h7v17l-3 5v23H7V39l-3-5Zm45 0h7v7h5v-7h7v17l-3 5v23H52V39l-3-5Z"/>
+    <path fill="currentColor" d="M30 62V48a6 6 0 0 1 12 0v14M3 63h66"/>
+  </svg>拆东墙</h1>
+  <p>城墙就是弹药。拆哪一垛，守哪一路？</p>
+</header>
+<section aria-label="选择玩法">
+  <article>
+    <small>实时守城　/　四场连战</small>
+    <h2>砖雨围城</h2>
+    <p>按住敌阵扫射，抽掉底砖打出整垛。击退铁冠王后，亲手搭配下一场的首炮。</p>
+    <a href="siege.html">进入战役</a>
+    <a href="siege.html?mode=2d">低配置设备用轻量 2D</a>
+  </article>
+  <article>
+    <small>回合解谜　/　两关教学与五波挑战</small>
+    <h2>五波守城</h2>
+    <p>慢慢想好每一步。挑一块城砖，再点目标，比较不同的拆墙顺序。支持导入旧录像。</p>
+    <a href="classic.html">进入经典版</a>
+    <a href="classic.html?view=2d">使用平面棋盘</a>
+  </article>
+</section>
+<footer>两种玩法的进度互相独立。战役保存在当前浏览器，经典版可导出录像。</footer>
+</main>
+</body>
 </html>
