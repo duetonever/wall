@@ -83,5 +83,23 @@ with sync_playwright() as pl:
    payload=json.loads(data)
    assert payload['stage']==4 and payload['result']=='won' and len(payload['rounds'])==4
    assert payload['edits']>=4 and payload['lastRound']['combos']
+ click('[data-do="daily"]')
+ assert p.locator('.block').count()==96
+ click('[data-slot="0,7"]')
+ click('[data-action="first"]')
+ p.reload()
+ click('[data-do="resume"]')
+ assert p.locator('.protected [data-slot="0,7"]').count()==1
+ click('[data-action="deploy"]')
+ assert p.locator('#count').inner_text()=='96'
+ click('#attack')
+ p.keyboard.press('Space')
+ for _ in range(45):p.clock.fast_forward(160)
+ assert '霜冠王' in p.locator('#boss').inner_text()
+ p.keyboard.press('KeyP')
+ click('[data-do="campaign"]')
+ click('[data-do="resume"]')
+ assert p.locator('#count').inner_text()=='84'
+ print('daily -> restored campaign',p.locator('#mission').inner_text())
  assert not errors
  b.close()

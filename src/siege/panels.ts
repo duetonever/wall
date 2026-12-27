@@ -1,5 +1,6 @@
 import {$,icon,stageNames,trophy,prizes} from './art'
 import type {Campaign} from './campaign'
+import {dateLabel} from './daily'
 import {score} from './report'
 import {count} from './wall'
 import notices from './notices.txt?raw'
@@ -21,10 +22,10 @@ const exportLink='<p class="export">'+action('export','导出试玩摘要 JSON')
 export function endPanel(run:Campaign){
   const b=run.battle,s=b.stats
   if(b.result==='lost'){
-    showPanel('summary',`${trophy('broken')}${badge('第 '+(run.stage+1)+' 战 · '+stageNames[run.stage])}
+    showPanel('summary',`${trophy('broken')}${badge(run.daily?'每日挑战 · 霜冠王':'第 '+(run.stage+1)+' 战 · '+stageNames[run.stage])}
     <h2>城门失守</h2><p>空路受击会扣耐久，优先打掉反复冲锋的攻城锤。</p>
     ${stats(s.kills,s.combos,s.explosions)}
-    <div class="dialogButtons">${action('confirm','从头再来')}${run.stage===3?action('work','重新砌墙'):''}${action('retry','重试本场',true)}</div>${exportLink}`)
+    <div class="dialogButtons">${run.daily?action('campaign','返回战役'):action('confirm','从头再来')}${run.stage===3?action('work','重新砌墙'):''}${action('retry','重试本场',true)}</div>${exportLink}`)
     return
   }
   if(run.choices.length){
@@ -48,27 +49,27 @@ export function endPanel(run:Campaign){
   const rating=score(b)
   const all=run.history.concat(s)
   const sum=(key:keyof typeof s)=>all.reduce((total,entry)=>total+entry[key],0)
-  showPanel('summary',`${badge('四战全胜')}<h2>重甲潮 · ${rating.grade} 级</h2>
+  showPanel('summary',`${badge(run.daily?'每日挑战 · '+dateLabel(run.seed):'四战全胜')}<h2>${run.daily?'霜冠王':'重甲潮'} · ${rating.grade} 级</h2>
     <p>末战 ${rating.points} 分 · 单炮最高 <b>${b.bestCombo} 击破</b> · ${b.seconds.toFixed(1)} 秒<br>城门耐久 ${b.gate} / 5 · 余砖 ${rating.remaining} 块</p>
     <details><summary>评分明细</summary><p>组合炮 ${rating.volley} / 40 · 防守 ${rating.defense} / 20 · 余砖 ${rating.efficiency} / 20 · 速度 ${rating.speed} / 20<br>85 分达 S，65 分达 A。试试把最强一炮留给成队的重甲。</p></details>
     ${stats(sum('kills'),sum('combos'),sum('explosions'))}
     <div class="collection">${run.rewards.map(r=>`<span class="seal">${prizes[r].name}</span>`).join('')}</div>
-    <div class="dialogButtons">${action('work','重组再战第四场')}${action('card','保存战绩图')}${action('confirm','再来一局',true)}</div>${exportLink}`)
+    <div class="dialogButtons">${action('work',run.daily?'重组再战':'重组再战第四场')}${run.daily?action('campaign','返回战役'):action('daily','每日挑战')}${action('card','保存战绩图')}${action('confirm','再来一局',true)}</div>${exportLink}`)
 }
 
 export function pausePanel(run:Campaign){
   const lifted=run.rewards.map(r=>prizes[r].name).join(' · ')
-  showPanel('summary',`${badge('第 '+(run.stage+1)+' 战 · '+stageNames[run.stage])}<h2>战斗暂停</h2>
+  showPanel('summary',`${badge(run.daily?'每日挑战 · 霜冠王':'第 '+(run.stage+1)+' 战 · '+stageNames[run.stage])}<h2>战斗暂停</h2>
     <p>${lifted||'按住左键连投，右键整垛抽底。'}</p>
-    <div class="pauseActions">${action('back','继续游戏',true)}${action('help','查看玩法')}${action('retry','重试本场')}${run.stage===3?action('work','重新砌墙'):''}${action('confirm','从头再来')}</div>`)
+    <div class="pauseActions">${action('back','继续游戏',true)}${action('help','查看玩法')}${action('retry','重试本场')}${run.stage===3?action('work','重新砌墙'):''}${run.daily?action('campaign','返回战役'):action('confirm','从头再来')}</div>`)
 }
-export function resumePanel(run:Campaign,draft:boolean){
-  showPanel('resume',`${badge('本机存档')}<h2>${draft?'继续砌墙？':'继续第 '+(run.stage+1)+' 战？'}</h2>
+export function resumePanel(run:Campaign,draft:boolean,unlocked:boolean){
+  showPanel('resume',`${badge(run.daily?'每日挑战 · '+dateLabel(run.seed):'本机存档')}<h2>${draft?'继续砌墙？':run.daily?'继续挑战霜冠王？':'继续第 '+(run.stage+1)+' 战？'}</h2>
     <p>${draft?'恢复上次排列、首发路与锁定垛。':'从本场开战前恢复，保留已选奖励。'}</p>
-    <div class="dialogButtons">${action('resume','继续上次进度',true)}${action('confirm','开新局')}</div>`)
+    <div class="dialogButtons">${action('resume','继续上次进度',true)}${action('confirm','开新局')}${unlocked?(run.daily?action('campaign','返回战役'):action('daily','每日挑战')):''}</div>`)
 }
-export function confirmPanel(){
-  showPanel('confirm',`<h2>重新开始四场战斗？</h2><p>当前进度和本局奖励会被清空。</p><div class="dialogButtons">${action('back','取消')}${action('new','重新开始',true)}</div>`)
+export function confirmPanel(daily:boolean){
+  showPanel('confirm',`<h2>${daily?'重新开始每日挑战？':'重新开始四场战斗？'}</h2><p>${daily?'将重置本日挑战的蓝图。四场战役不受影响。':'将替换当前战役进度和本局奖励。'}</p><div class="dialogButtons">${action('back','取消')}${action('new','重新开始',true)}</div>`)
 }
 export function helpPanel(){
   showPanel('help',`<div class="row"><h2>城墙就是弹药</h2>${x}</div>

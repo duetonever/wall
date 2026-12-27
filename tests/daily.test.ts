@@ -33,3 +33,36 @@ test('每日种子复现八列墙和援军，兼容全部新配方码',()=>{
   expect(dailyBook).toHaveLength(336)
   for(const recipe of dailyBook)expect(decode(encode(recipe))).toEqual(recipe)
 })
+
+import {Campaign} from '../src/siege/campaign'
+import {SaveSlot,saveKey} from '../src/siege/storage'
+test('每日草稿独立保存；切换日期不影响原战役，不能向战役混入新砖',()=>{
+  const campaign=new Campaign(45)
+  const store=new Map([[saveKey,campaign.snapshot()]])
+  const storage=()=>({getItem:(k:string)=>store.get(k)??null,setItem:(k:string,v:string)=>{store.set(k,v)}})
+  const run=new Campaign(20700,true)
+  const shop=run.rebuild()
+  shop.setFirst({lane:2,col:7})
+  const slot=new SaveSlot(storage,20700)
+  slot.write(run.snapshot(shop))
+  expect(slot.read()?.shop?.first).toBe(2)
+  expect(slot.read()?.shop?.wall).toEqual(shop.wall)
+  expect(new SaveSlot(storage,20701).read()).toBeUndefined()
+  expect(store.get(saveKey)).toEqual(campaign.snapshot())
+  expect(()=>Campaign.resume(run.snapshot().replace('"daily":true','"daily":false'))).toThrow()
+})
+
+test('连续 30 个每日种子：混合抽底稳定通关，纯连投会耗更多砖',()=>{
+  const consumed=[0,0]
+  for(let day=20700;day<20730;day++)for(const combo of [false,true]){
+    const b=new Campaign(day,true).battle
+    let aim:0|1|2=1
+    while(b.result==='playing'&&b.seconds<90){
+      if(b.frame%38===0)aim=b.enemies.slice().sort((a,b)=>b.progress-a.progress)[0]?.lane??1
+      b.tick({aim,depth:.65,fire:true,combo:combo&&b.enemies.length>=3&&!b.cooldown})
+    }
+    if(combo)expect(b.result).toBe('won')
+    consumed[Number(combo)]+=96-count(b.wall)
+  }
+  expect(consumed[1]).toBeLessThan(consumed[0])
+})

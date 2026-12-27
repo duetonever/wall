@@ -3,6 +3,7 @@ import {Sound} from '../audio/sound'
 import {roads,type Road} from '../core/types'
 import {CanvasBoard} from './canvasBoard'
 import {SiegeBoard,pointOnLane} from './board'
+import {today,dateLabel} from './daily'
 import {Campaign, type Reward} from './campaign'
 import {$,stageNames,icon,mini,intros,laneNames,prizes} from './art'
 import {count,end,size} from './wall'
@@ -35,7 +36,26 @@ let mode:Mode='loading'
 let cursor:Cursor|undefined
 let pointer=-1,held=false,press=false,combo=false
 let lastAim:Input={aim:1,depth:1}
-const slot=new SaveSlot()
+let slot=new SaveSlot()
+let unlocked=false
+const unlockKey='wall.siege.dailyUnlocked'
+try{unlocked=localStorage.getItem(unlockKey)==='1'}catch{/* memory only */}
+function switchRun(day?:number){
+  bench=undefined
+  fromPause=false
+  slot=new SaveSlot(undefined,day)
+  pending=slot.read()
+  warning()
+  run=day===undefined?new Campaign(Math.floor(Math.random()*65536)):new Campaign(day,true)
+  const hash=run.daily?'#daily-'+run.seed:'#campaign'
+  if(location.hash!==hash){
+    try{history.replaceState(null,'',hash)}catch{/* file URLs may restrict history */}
+  }
+  if(!pending&&run.daily)openBench()
+  else ready()
+  if(pending)resumePanel(pending.run,!!pending.shop,unlocked)
+}
+$('modeLink').onclick=()=>switchRun(run.daily?undefined:today())
 let pending:ReturnType<typeof Campaign.resume>|undefined
 function save(){
   slot.write(run.snapshot(bench?.shop))
@@ -93,7 +113,9 @@ function setMode(next:Mode){
   $('volley').textContent=''
   if(panel.open)closePanel()
   const stage=mode==='workshop'||mode==='trial'?3:run.stage
-  $('steps').innerHTML=stageNames.map((v,i)=>`<div class="step ${i===stage?'current':i<stage?'done':''}"><i>${i<stage?icon('check'):i===2?icon('crown'):i+1}</i>${v}</div>`).join('')
+  $('modeLink').hidden=!unlocked||!['ready','workshop'].includes(mode)
+  $('modeLink').textContent=run.daily?'返回四场战役':'每日挑战 · 霜冠王'
+  $('steps').innerHTML=run.daily?'<div class="step current">每日挑战 · '+dateLabel(run.seed)+' UTC</div>':stageNames.map((v,i)=>`<div class="step ${i===stage?'current':i<stage?'done':''}"><i>${i<stage?icon('check'):i===2?icon('crown'):i+1}</i>${v}</div>`).join('')
   $('pause').hidden=mode==='workshop'||mode==='trial'
   $('lanes').hidden=mode==='trial'
   $('shortcuts').hidden=mode==='trial'
@@ -118,6 +140,7 @@ function start(){
   sound.unlock()
   sound.play('pick')
   if(run.stage===0)notify(touchMode()?'拖动连投 · 点抽底打出组合':'按住左键连投 · 右键抽底',1800)
+  else if(run.daily)notify('第 6 秒霜冠王入场，控制可打断召唤',2200)
   else if(run.stage===3)notify('重砖、火药或组合炮可直接破盾',2200)
   refresh()
 }
@@ -170,12 +193,14 @@ function refresh(){
   const b=battle,s=b.stats,ammo=count(b.wall),preview=mode==='trial'
   const king=b.enemies.find(e=>e.kind==='king')
   if(king&&!hadBoss){
-    notify('铁冠王登场 · 集火中路！',1850)
+    notify(king.summoner?'霜冠王登场 · 每 4 秒召唤快兵！':'铁冠王登场 · 集火中路！',1850)
     hadBoss=true
     sound.play('blast')
   }
   $('boss').hidden=!king
   if(king){
+    const next=b.schedule.slice(b.arrived).find(s=>s.summoned)
+    $('boss').querySelector('b')!.textContent=king.summoner?'霜冠王'+(next?' · 召唤 '+Math.max(0,next.time-b.seconds).toFixed(1)+'s':''):'铁冠王'
     $('boss').querySelector('i')!.style.width=100*king.hp/health.king+'%'
     $('boss').querySelector('strong')!.textContent=king.hp+' / '+health.king
   }
@@ -220,8 +245,8 @@ function refresh(){
     attack.classList.remove('waiting')
     return
   }
-  const label=run.stage===2?'首领战':'第 '+(run.stage+1)+' 战'
-  let caption=intros[run.stage]
+  const label=run.daily?'每日挑战':run.stage===2?'首领战':'第 '+(run.stage+1)+' 战'
+  let caption=run.daily?'冰冻或震晕可打断召唤，磁石聚敌后引爆。':intros[run.stage]
   if(touchMode()&&run.stage===0)caption='在敌人下方按住连投，点抽底打出组合炮。'
   if(mode==='playing'){
     const feeding=b.source(),feed=b.wall[feeding]
@@ -229,7 +254,7 @@ function refresh(){
     const extra=perkInfo|| (touchMode()?'点抽底发射组合':'右键或空格抽底')
     caption=ammo?((b.locked!==undefined?'锁定':'自动')+' · '+laneNames[feeding]+'连投'+(next?'「'+blockNames[next]+'」':'')+' · '+extra):'注意城门，优先击破攻城锤！'
   }
-  html('mission',`<div class="headline"><span class="seal ${run.stage===2?'red':''}">${label}</span><strong>${stageNames[run.stage]}</strong></div><p>${caption}</p>`)
+  html('mission',`<div class="headline"><span class="seal ${run.stage===2?'red':''}">${label}</span><strong>${run.daily?'霜冠王':stageNames[run.stage]}</strong></div><p>${caption}</p>`)
   const waiting=mode==='playing'&&b.cooldown>0
   attack.classList.toggle('waiting',waiting)
   attack.style.setProperty('--cool',(1-b.cooldown/4)*100+'%')
@@ -304,7 +329,7 @@ $('mission').onclick=e=>{if(mode==='trial'&&(e.target as HTMLElement).closest('[
 function panelBack(){
   if(panel.classList.contains('resume'))return
   if(panel.classList.contains('confirm')){
-    if(pending)resumePanel(pending.run,!!pending.shop)
+    if(pending)resumePanel(pending.run,!!pending.shop,unlocked)
     else if(mode==='result')endPanel(run)
     else pausePanel(run)
     return
@@ -335,13 +360,15 @@ panel.onclick=e=>{
     return
   }
   switch(button.dataset.do){
+    case 'daily':switchRun(today());break
+    case 'campaign':switchRun();break
     case 'card':exportCard(run);break
     case 'export':exportSummary(run);break
     case 'back':panelBack();break
     case 'menu':pausePanel(run);break
     case 'help':fromPause=fromPause||panel.classList.contains('summary');helpPanel();break
     case 'notices':credits();break
-    case 'confirm':confirmPanel();break
+    case 'confirm':confirmPanel(run.daily);break
     case 'work':openBench();break
     case 'retry':run.retry();ready();break
     case 'resume':
@@ -352,11 +379,11 @@ panel.onclick=e=>{
       pending=undefined
       break
     case 'new':
-      run=new Campaign((pending?.run.seed??run.seed)+1)
+      run=run.daily?new Campaign(run.seed,true):new Campaign((pending?.run.seed??run.seed)+1)
       pending=undefined
       bench=undefined
-      save()
-      ready()
+      if(run.daily)openBench()
+      else {save();ready()}
       break
   }
 }
@@ -434,6 +461,10 @@ function tick(){
     notify('此路已空，自动换路',1100)
   }
   if(b.result!=='playing'){
+    if(run.cleared&&!run.daily){
+      unlocked=true
+      try{localStorage.setItem(unlockKey,'1')}catch{/* memory only */}
+    }
     setMode('result')
     resultTime=now()
     sound.play(b.result==='won'?'win':'lose')
@@ -495,12 +526,10 @@ async function init(){
     board=new CanvasBoard(replacement)
     console.warn('3D 加载失败，切换轻量沙盘',error)
   }
-  ready()
+  const day=location.hash.match(/^#daily-(\d{1,5})$/)
+  switchRun(unlocked&&day?Number(day[1]):undefined)
   draw(now())
   $('boot').hidden=true
-  pending=slot.read()
-  warning()
-  if(pending)resumePanel(pending.run,!!pending.shop)
 }
 init().catch(e=>{
   $('boot').textContent='沙盘加载失败，请使用较新的浏览器。'+e.message

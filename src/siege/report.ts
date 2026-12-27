@@ -18,7 +18,7 @@ export function score(b:Battle){
 export function summary(run:Campaign){
   const b=run.battle
   return {
-    version:1,stage:run.stage+1,result:b.result,rewards:run.rewards,edits:run.edits,
+    version:1,mode:run.daily?'daily':'campaign',day:run.daily?run.seed:undefined,stage:run.daily?1:run.stage+1,result:b.result,rewards:run.rewards,edits:run.edits,
     rounds:[...run.history,b.stats].map(s=>({
       throws:s.throws,combos:s.combos,kills:s.kills,breaches:s.breaches
     })),
@@ -53,7 +53,7 @@ export function exportCard(run:Campaign){
     c.fillStyle=color;c.font='bold '+px+'px system-ui';c.fillText(s,x,y)
   }
   write('拆东墙 · 砖雨围城',80,118,49)
-  write('四战全胜   /   重甲潮',80,182,33,'#a7efe0')
+  write(run.daily?'每日挑战   /   霜冠王':'四战全胜   /   重甲潮',80,182,33,'#a7efe0')
   write(r.grade,78,456,254,'#ffc74b')
   write(r.points+' 分',105,535,42)
   const items=['单炮最高    '+b.bestCombo+' 击破','城门耐久    '+b.gate+' / 5',

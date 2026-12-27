@@ -2,6 +2,7 @@ import {roads,type Road} from '../core/types'
 import {Battle, type Perk} from './battle'
 import {count,expand, startingWall, supply, upgrade, type Wall} from './wall'
 import {Workshop} from './workshop'
+import {dailyStage,dailyWall} from './daily'
 import {stages} from './stages'
 
 export type Reward=Perk|'spring'|'bomb'|'repair'
@@ -20,11 +21,17 @@ export class Campaign {
   private checkpoint:Checkpoint={wall:this.blueprint,gate:5,reserve:0,perks:[]}
   battle:Battle
 
-  constructor(readonly seed=45){this.battle=this.restore()}
+  constructor(readonly seed=45,readonly daily=false){
+    if(daily){
+      this.stage=3
+      this.checkpoint={wall:dailyWall(seed),gate:5,reserve:0,perks:[]}
+    }
+    this.battle=this.restore()
+  }
 
   private restore(){
     const {wall,gate,reserve,perks}=this.checkpoint
-    return new Battle(structuredClone(wall),stages[this.stage],gate,reserve,[...perks])
+    return new Battle(structuredClone(wall),this.daily?dailyStage(this.seed):stages[this.stage],gate,reserve,[...perks])
   }
   retry(){this.battle=this.restore()}
 
@@ -32,7 +39,7 @@ export class Campaign {
   snapshot(shop?:Workshop){
     const {stage,seed,rewards,history,checkpoint,first,locks}=this
     const draft=shop&&{edits:shop.edits,wall:shop.wall,first:shop.first,locks:shop.locks}
-    return JSON.stringify({version:1,edits:this.edits,stage,seed,rewards,history,checkpoint,first,locks,draft})
+    return JSON.stringify({version:1,daily:this.daily,edits:this.edits,stage,seed,rewards,history,checkpoint,first,locks,draft})
   }
 
   static resume(raw:string){
@@ -43,19 +50,22 @@ export class Campaign {
     const valid=(ok:boolean)=>{if(!ok)throw Error('存档格式不正确')}
     const int=(n:number,max:number)=>Number.isSafeInteger(n)&&n>=0&&n<=max
     valid(int(stage,3)&&int(seed,Number.MAX_SAFE_INTEGER))
-    const run=new Campaign(seed)
-    valid(Array.isArray(rewards)&&rewards.length===Math.min(stage,2))
+    const daily=data.daily??false
+    valid(typeof daily==='boolean'&&(!daily||(stage===3&&int(seed,99999))))
+    const run=new Campaign(seed,daily)
+    valid(Array.isArray(rewards)&&rewards.length===(daily?0:Math.min(stage,2)))
     const perks:Perk[]=[]
     for(const [i,r] of rewards.entries()){
       valid((i===0?['spring','shards','repair']:['bomb',seed%2?'double':'salvage','repair']).includes(r))
       if(r==='spring'||r==='bomb')upgrade(run.blueprint,r,4)
       else if(r!=='repair')perks.push(r)
     }
-    valid(Array.isArray(history)&&history.length===stage)
+    valid(Array.isArray(history)&&history.length===(daily?0:stage))
     for(const entry of history){
       valid(Object.keys(run.battle.stats).every(key=>int(entry[key],1000000)))
     }
-    const expected=stage===3?expand(run.blueprint):run.blueprint
+    const allowed=daily?['stone','heavy','bomb','spring','ice','magnet']:['stone','heavy','bomb','spring']
+    const expected=daily?dailyWall(seed):stage===3?expand(run.blueprint):run.blueprint
     const inventory=(w:Wall)=>w.flat(2).sort().join(',')
     function checkWall(w:Wall,opening:Road,keys:string[]){
       valid(Array.isArray(w)&&w.length===3&&roads.includes(opening))
@@ -63,7 +73,7 @@ export class Campaign {
         const line=w[lane]
         valid(Array.isArray(line)&&line.length===expected[lane].length)
         for(const stack of line){
-          valid(Array.isArray(stack)&&stack.length<=4&&stack.every(k=>['stone','heavy','bomb','spring'].includes(k)))
+          valid(Array.isArray(stack)&&stack.length<=4&&stack.every(k=>allowed.includes(k)))
         }
       }
       if(stage===3)valid(inventory(w)===inventory(expected))
@@ -74,6 +84,7 @@ export class Campaign {
     valid(int(checkpoint.reserve,200)&&int(checkpoint.gate,5)&&checkpoint.gate>0)
     valid(JSON.stringify(checkpoint.perks)===JSON.stringify(perks))
     if(!stage)valid(JSON.stringify(checkpoint.wall)===JSON.stringify(expected)&&checkpoint.gate===5&&checkpoint.reserve===0)
+    if(daily)valid(checkpoint.gate===5)
     if(stage===3)valid(checkpoint.reserve===0)
     else valid(count(checkpoint.wall)+checkpoint.reserve<=72+stage*60)
     valid(int(data.edits??0,1000000))

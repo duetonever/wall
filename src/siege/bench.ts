@@ -1,8 +1,8 @@
 import {roads, type Road} from '../core/types'
 import {icon,$,laneNames,mini} from './art'
 import {formations,type Formation,slotKey,type Workshop,type Slot} from './workshop'
-import {blockNames, icons, recipe, encode,decode,book,recipeId,description} from './recipe'
-import type {Block,Stack} from './wall'
+import {blockNames, icons, recipe, encode,decode,book,dailyBook,recipeId,description} from './recipe'
+import {count,type Block,type Stack} from './wall'
 
 const samples:Stack[]=[['heavy','bomb','bomb','spring'],['bomb','heavy','bomb','spring'],['stone','stone','stone','stone']]
 const same=(a:Slot|undefined,b:Slot)=>a?.lane===b.lane&&a?.col===b.col&&a.row===b.row
@@ -23,6 +23,7 @@ export class Bench {
   aim:Road=1
   private pending?:Slot
   private clipboard?:Stack
+  private get daily(){return this.shop.original.flat(2).includes('ice')}
   private seen=new Set<string>()
   private code=''
   private bookOpen=false
@@ -181,9 +182,11 @@ export class Bench {
       return `<button data-action="${cmd}" data-borrow="${borrowed.map(slotKey).join(' ')}" ${missing.length?'disabled':''}>${label}<small>${hint}</small></button>`
     }
     const wall=this.shop.wall
+    const catalog=this.daily?dailyBook:book
+    const progress=catalog.filter(stack=>this.seen.has(recipeId(stack))).length
     const stack=wall[lane][col],r=recipe(stack)
-    this.panel.innerHTML=`<div class="shopTitle"><div><h2>自由重组</h2><p>下一战 · 重甲潮　中路重甲纵队，两侧快兵突袭。</p></div>
-    <div class="inventory">${names(wall.flat(2)).map(([k,n])=>`<span><i class="sample ${k}"></i>${blockNames[k]} <b>${n}</b></span>`).join('')}</div></div>
+    this.panel.innerHTML=`<div class="shopTitle"><div><h2>自由重组</h2><p>${this.daily?'每日挑战 · 寒冰可打断霜冠王召唤，磁石可聚敌。':'下一战 · 重甲潮　中路重甲纵队，两侧快兵突袭。'}</p></div>
+    <div class="inventory">${names(wall.flat(2)).filter(([,n])=>n).map(([k,n])=>`<span><i class="sample ${k}"></i>${blockNames[k]} <b>${n}</b></span>`).join('')}</div></div>
     <div class="shopBody">
     <div class="rack"><div class="flow"><span>连投从左侧取顶砖 →</span><span>← 抽底从最右垛开始</span></div>
     ${roads.map(l=>`<div class="wallLine"><strong>${laneNames[l]}${this.shop.first===l?'<small>首发</small>':''}</strong>${wall[l].map((pile,j)=>{
@@ -205,17 +208,17 @@ export class Bench {
       </div>
       <div class="pair"><button data-action="copy">复制配方</button>${this.clipboard?preview('paste','套用',this.clipboard):'<button data-action="paste" disabled>套用</button>'}<button data-action="trial">${icon('aim')}试射</button></div>
       <details class="collectionBook" ${this.bookOpen?'open':''}>
-      <summary>分享与图鉴 · 已试 ${this.seen.size} / ${book.length}</summary>
+      <summary>分享与图鉴 · 已试 ${progress} / ${catalog.length}</summary>
       <div class="range"><input aria-label="配方码" maxlength="12" placeholder="W1-重火火弹"><button data-action="import">读入</button></div>
       <select aria-label="配方图鉴" name="recipe"><option value="">选配方，读入后可套用</option>
-      ${book.map(pattern=>`<option value="${encode(pattern)}">${this.seen.has(recipeId(pattern))?'✓ ':''}${encode(pattern).slice(3)} · ${recipe(pattern).name}</option>`).join('')}</select>
+      ${catalog.map(pattern=>`<option value="${encode(pattern)}">${this.seen.has(recipeId(pattern))?'✓ ':''}${encode(pattern).slice(3)} · ${recipe(pattern).name}</option>`).join('')}</select>
       </details>
       <h4>一键调配 <small>◆ 首发与锁定垛不外借</small></h4>
       <div class="presets">${samples.map((pattern,i)=>preview('sample'+i,recipe(pattern).name,pattern)).join('')}</div>
         <p>${description(stack)}${this.shop.perks.includes('shards')?'碎石阵另加 3 枚追敌碎片。':''}</p>
     </div></div>
-    <div class="deploy"><div><b>第二章 · 84 块砖</b><p>${laneNames[this.shop.first]}第 ${wall[this.shop.first].length} 垛首发，抽底后自动取砖。可直接使用当前排列。</p></div>
-    <button class="primary" data-action="deploy">出战第四场 ${icon('advance')}</button></div>`
+    <div class="deploy"><div><b>${this.daily?'每日挑战':'第二章'} · ${count(wall)} 块砖</b><p>${laneNames[this.shop.first]}第 ${wall[this.shop.first].length} 垛首发，抽底后自动取砖。可直接使用当前排列。</p></div>
+    <button class="primary" data-action="deploy">${this.daily?'挑战霜冠王':'出战第四场'} ${icon('advance')}</button></div>`
     const bookPanel=this.panel.querySelector('details')!
     bookPanel.ontoggle=()=>{if(bookPanel.isConnected)this.bookOpen=bookPanel.open}
     const input=this.panel.querySelector('input')!
