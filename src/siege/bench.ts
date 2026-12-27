@@ -26,7 +26,11 @@ export class Bench {
   private get daily(){return this.shop.original.flat(2).includes('ice')}
   private seen=new Set<string>()
   private code=''
-  private bookOpen=false
+  private mounted=false
+  private catalogProgress=-1
+  private get presets():Stack[]{
+    return this.daily?[['bomb','magnet','bomb','spring'],['ice','bomb','magnet','heavy'],...samples.slice(0,2)]:samples
+  }
   private record(){
     const stack=this.shop.wall[this.focus.lane][this.focus.col]
     const id=recipeId(stack)
@@ -57,6 +61,7 @@ export class Bench {
     root.onkeyup=()=>highlight(document.activeElement)
     root.onblur=()=>highlight(null)
     root.onpointerdown=e=>{
+      if(!e.isPrimary)return
       if(e.button!==0)return
       const slot=slotOf(e.target as Element)
       if(slot){
@@ -79,6 +84,7 @@ export class Bench {
       root.querySelector(`[data-slot="${id(slot)}"]`)?.classList.add('drop')
     }
     root.onpointerup=e=>{
+      if(!e.isPrimary)return
       const d=this.drag
       if(!d)return
       this.drag=undefined
@@ -132,6 +138,10 @@ export class Bench {
     this.tap()
     const s=this.focus
     const stack=this.shop.wall[s.lane][s.col]
+    if(cmd==='rack'||cmd==='recipePane'){
+      this.panel.querySelector('.'+cmd)?.scrollIntoView({block:'start'})
+      return
+    }
     this.pending=undefined
     if(cmd==='deploy')return this.fight()
     if(cmd==='trial'){this.record();return this.test()}
@@ -160,11 +170,11 @@ export class Bench {
     }else if(cmd==='copy'){
       this.clipboard=stack.slice()
       this.code=encode(stack)
-      this.bookOpen=true
+      this.panel.querySelector('details')!.open=true
       this.note='已记下 '+this.code+'。选择另一垛可套用，也可手动复制下方配方码。'
       void navigator.clipboard?.writeText(this.code).catch(()=>{})
     }else if(cmd==='paste'||cmd.startsWith('sample')){
-      const plan=cmd==='paste'?this.clipboard!:samples[Number(cmd.slice(-1))]
+      const plan=cmd==='paste'?this.clipboard!:this.presets[Number(cmd.slice(-1))]
       const {borrowed}=this.shop.preview(s,plan)
       const missing=this.shop.arrange(s,plan)
       this.note=missing.length?'缺少 '+names(missing).filter(([,n])=>n).map(([k,n])=>blockNames[k]+' × '+n).join('、')+'，首发和锁定垛不借材。':borrowed.length?'已借材：'+borrowed.map(format).join('、'):'已在垛内调整。'
@@ -173,58 +183,116 @@ export class Bench {
   }
   render(){
     this.save()
-    const prev=document.activeElement as HTMLElement|null
-    const focusKey=this.panel.contains(prev)?prev?.dataset:undefined
     const {lane,col}=this.focus
-    const preview=(cmd:string,label:string,pattern:Stack)=>{
-      const {missing,borrowed}=this.shop.preview(this.focus,pattern)
-      const hint=missing.length?'缺 '+missing.map(k=>icons[k]).join(''):borrowed.length?'借 '+borrowed.map(s=>laneNames[s.lane][0]+(s.col+1)).join('、'):'垛内可配'
-      return `<button data-action="${cmd}" data-borrow="${borrowed.map(slotKey).join(' ')}" ${missing.length?'disabled':''}>${label}<small>${hint}</small></button>`
-    }
     const wall=this.shop.wall
     const catalog=this.daily?dailyBook:book
     const progress=catalog.filter(stack=>this.seen.has(recipeId(stack))).length
     const stack=wall[lane][col],r=recipe(stack)
+    if(!this.mounted){
+      this.mounted=true
+      this.mount()
+    }
+    const el=<T extends HTMLElement=HTMLElement>(selector:string)=>this.panel.querySelector<T>(selector)!
+    const button=(cmd:string)=>el<HTMLButtonElement>('[data-action="'+cmd+'"]')
+    // Keep real controls mounted. This preserves pointer capture, selected text,
+    // keyboard focus and the scroll position of the inventory on small screens.
+    this.panel.querySelectorAll('.dragging,.drop,.borrow').forEach(node=>node.classList.remove('dragging','drop','borrow'))
+    this.panel.querySelectorAll('.wallLine').forEach((line,l)=>{
+      const road=roads[l]
+      line.querySelector('small')!.hidden=road!==this.shop.first
+      line.querySelectorAll('.pile').forEach((pile,j)=>{
+        const s={lane:road,col:j}
+        const locked=this.shop.protected(s)
+        pile.classList.toggle('protected',locked)
+        pile.classList.toggle('focus',road===lane&&j===col)
+        pile.classList.toggle('selected',same(this.pending,s))
+        const grip=pile.querySelector('button')!
+        const number=(locked?'◆':'')+(j+1)
+        if(grip.textContent!==number){
+          grip.textContent=number
+          grip.setAttribute('aria-label',format(s)+(locked?'，禁止外借':'')+'，交换整垛')
+        }
+        pile.querySelectorAll<HTMLElement>('.block').forEach((cell,i)=>{
+          const row=3-i,kind=wall[road][j][row]
+          if(!cell.classList.contains(kind)){
+            cell.className='block '+kind
+            cell.textContent=icons[kind]
+            cell.setAttribute('aria-label',format(s)+'第 '+(row+1)+' 层'+blockNames[kind])
+          }
+          cell.classList.toggle('selected',same(this.pending,{...s,row}))
+        })
+      })
+    })
+    const note=el('.editbar [role=status]')
+    if(note.textContent!==this.note)note.textContent=this.note
+    button('undo').disabled=!this.shop.history.length
+    el('.recipePane .seal').textContent=format(this.focus)
+    const locked=this.shop.locks.includes(slotKey(this.focus))
+    button('lock').setAttribute('aria-pressed',String(locked))
+    button('lock').textContent=locked?'解锁':'锁定'
+    button('first').textContent=slotKey(this.focus)===slotKey(this.shop.opening)?'已是首发':'设为首发'
+    el('.recipeTitle').innerHTML=mini(stack)+'<div><h3>'+r.name+'</h3><small>'+r.details.join(' · ')+'</small></div>'
+    el('.recipePane p').textContent=description(stack)+(this.shop.perks.includes('shards')?'碎石阵另加 3 枚追敌碎片。':'')
+    el('.deploy p').textContent=format(this.shop.opening)+'首发，抽底后自动取砖。'
+    const preview=(cmd:string,pattern?:Stack)=>{
+      const btn=button(cmd)
+      if(!pattern){
+        btn.disabled=true
+        btn.dataset.borrow=''
+        btn.querySelector('small')!.textContent=''
+        return
+      }
+      const {missing,borrowed}=this.shop.preview(this.focus,pattern)
+      const hint=missing.length?'缺 '+missing.map(k=>icons[k]).join(''):borrowed.length?'借 '+borrowed.map(s=>laneNames[s.lane][0]+(s.col+1)).join('、'):'垛内可配'
+      btn.disabled=!!missing.length
+      btn.dataset.borrow=borrowed.map(slotKey).join(' ')
+      btn.querySelector('small')!.textContent=hint
+    }
+    preview('paste',this.clipboard)
+    this.presets.forEach((pattern,i)=>preview('sample'+i,pattern))
+    if(this.catalogProgress!==progress){
+      this.catalogProgress=progress
+      el('.collectionBook summary').textContent='分享与图鉴 · 已试 '+progress+' / '+catalog.length
+      el('[name=recipe]').innerHTML='<option value="">选配方，读入后可套用</option>'+catalog.map(pattern=>
+        `<option value="${encode(pattern)}">${this.seen.has(recipeId(pattern))?'✓ ':''}${encode(pattern).slice(3)} · ${recipe(pattern).name}</option>`).join('')
+    }
+    el<HTMLInputElement>('input').value=this.code
+  }
+
+  private mount(){
+    const wall=this.shop.wall
     this.panel.innerHTML=`<div class="shopTitle"><div><h2>自由重组</h2><p>${this.daily?'每日挑战 · 寒冰可打断霜冠王召唤，磁石可聚敌。':'下一战 · 重甲潮　中路重甲纵队，两侧快兵突袭。'}</p></div>
     <div class="inventory">${names(wall.flat(2)).filter(([,n])=>n).map(([k,n])=>`<span><i class="sample ${k}"></i>${blockNames[k]} <b>${n}</b></span>`).join('')}</div></div>
     <div class="shopBody">
     <div class="rack"><div class="flow"><span>连投从左侧取顶砖 →</span><span>← 抽底从最右垛开始</span></div>
-    ${roads.map(l=>`<div class="wallLine"><strong>${laneNames[l]}${this.shop.first===l?'<small>首发</small>':''}</strong>${wall[l].map((pile,j)=>{
-      const s={lane:l,col:j}
-      return `<div class="pile ${this.shop.protected(s)?'protected':''} ${l===lane&&col===j?'focus':''} ${same(this.pending,s)?'selected':''}">
-      <button class="grip" data-slot="${id(s)}" aria-label="${format(s)}，交换整垛">${this.shop.protected(s)?'◆':''}${j+1}</button>
-      ${[3,2,1,0].map(k=>{
-        const cell={...s,row:k}
-        return `<button class="block ${pile[k]} ${same(this.pending,cell)?'selected':''}" data-slot="${id(cell)}" aria-label="${format(s)}第 ${k+1} 层${blockNames[pile[k]]}">${icons[pile[k]]}</button>`
-      }).join('')}</div>`
-    }).join('')}</div>`).join('')}
-    <div class="editbar"><span role="status">${this.note}</span><button data-action="undo" ${this.shop.history.length?'':'disabled'}>${icon('undo')}撤销</button><button data-action="reset">还原</button></div></div>
+    ${roads.map(l=>`<div class="wallLine"><strong>${laneNames[l]}<small>首发</small></strong>${wall[l].map((_,j)=>
+      `<div class="pile">
+      <button class="grip" data-slot="${l},${j}"></button>
+      ${[3,2,1,0].map(k=>`<button class="block" data-slot="${l},${j},${k}"></button>`).join('')}</div>`
+    ).join('')}</div>`).join('')}
+    <div class="editbar"><span role="status"></span><button data-action="undo">${icon('undo')}撤销</button><button data-action="reset">还原</button></div></div>
     <div class="recipePane">
-      <div class="row"><span class="seal">${format(this.focus)}</span><button data-action="lock" aria-pressed="${this.shop.locks.includes(slotKey(this.focus))}">${this.shop.locks.includes(slotKey(this.focus))?'解锁':'锁定'}</button><button data-action="first">${lane===this.shop.first&&col===wall[lane].length-1?'已是首发':'设为首发'}</button></div>
-      <div class="recipeTitle">${mini(stack)}<div><h3>${r.name}</h3><small>${r.details.join(' · ')}</small></div></div>
+      <div class="row"><span class="seal"></span><button data-action="lock"></button><button data-action="first"></button></div>
+      <div class="recipeTitle"></div>
       <div class="range">
-      <select name="formation" aria-label="靶场阵型">${Object.entries(formations).map(([k,label])=>`<option value="${k}" ${this.formation===k?'selected':''}>${label}</option>`).join('')}</select>
+      <select name="formation" aria-label="靶场阵型">${Object.entries(formations).map(([k,label])=>`<option value="${k}">${label}</option>`).join('')}</select>
       <select name="aim" aria-label="瞄准路">${roads.map(l=>`<option value="${l}" ${this.aim===l?'selected':''}>${laneNames[l]}</option>`).join('')}</select>
       </div>
-      <div class="pair"><button data-action="copy">复制配方</button>${this.clipboard?preview('paste','套用',this.clipboard):'<button data-action="paste" disabled>套用</button>'}<button data-action="trial">${icon('aim')}试射</button></div>
-      <details class="collectionBook" ${this.bookOpen?'open':''}>
-      <summary>分享与图鉴 · 已试 ${progress} / ${catalog.length}</summary>
+      <div class="pair"><button data-action="copy">复制配方</button><button data-action="paste">套用<small></small></button><button data-action="trial">${icon('aim')}试射</button></div>
+      <details class="collectionBook">
+      <summary></summary>
       <div class="range"><input aria-label="配方码" maxlength="12" placeholder="W1-重火火弹"><button data-action="import">读入</button></div>
-      <select aria-label="配方图鉴" name="recipe"><option value="">选配方，读入后可套用</option>
-      ${catalog.map(pattern=>`<option value="${encode(pattern)}">${this.seen.has(recipeId(pattern))?'✓ ':''}${encode(pattern).slice(3)} · ${recipe(pattern).name}</option>`).join('')}</select>
+      <select aria-label="配方图鉴" name="recipe"></select>
       </details>
       <h4>一键调配 <small>◆ 首发与锁定垛不外借</small></h4>
-      <div class="presets">${samples.map((pattern,i)=>preview('sample'+i,recipe(pattern).name,pattern)).join('')}</div>
-        <p>${description(stack)}${this.shop.perks.includes('shards')?'碎石阵另加 3 枚追敌碎片。':''}</p>
+      <div class="presets">${this.presets.map((pattern,i)=>`<button data-action="sample${i}">${recipe(pattern).name}<small></small></button>`).join('')}</div>
+      <p></p>
     </div></div>
-    <div class="deploy"><div><b>${this.daily?'每日挑战':'第二章'} · ${count(wall)} 块砖</b><p>${laneNames[this.shop.first]}第 ${wall[this.shop.first].length} 垛首发，抽底后自动取砖。可直接使用当前排列。</p></div>
+    <div class="deploy"><div><b>${this.daily?'每日挑战':'第二章'} · ${count(wall)} 块砖</b><p></p></div>
+    <button class="jump" data-action="rack">回城墙</button>
+    <button class="jump" data-action="recipePane">配方与试射</button>
     <button class="primary" data-action="deploy">${this.daily?'挑战霜冠王':'出战第四场'} ${icon('advance')}</button></div>`
-    const bookPanel=this.panel.querySelector('details')!
-    bookPanel.ontoggle=()=>{if(bookPanel.isConnected)this.bookOpen=bookPanel.open}
     const input=this.panel.querySelector('input')!
-    input.value=this.code
     input.onfocus=()=>input.select()
-    const key=focusKey?.slot?'slot':focusKey?.action?'action':undefined
-    if(key)this.panel.querySelector<HTMLElement>('[data-'+key+'="'+focusKey![key]+'"]')?.focus({preventScroll:true})
   }
 }

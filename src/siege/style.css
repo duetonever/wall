@@ -373,3 +373,17 @@ body.play .reports{display:flex}
  .pile{min-width:0}
  .pile .grip{gap:0}
 }
+.deploy .jump{display:none}
+@media(max-width:680px){
+  #workshop{overflow:clip}
+  .deploy{position:sticky;bottom:0;background:var(--paper);z-index:3;gap:6px;justify-content:space-evenly;padding:8px 5px max(10px,env(safe-area-inset-bottom))}
+  .deploy>div{display:none}
+  .deploy .jump{display:block;font-size:13px;padding:8px;min-height:42px}
+  .deploy button.primary{font-size:14px;padding-inline:8px}
+  .recipePane{padding-bottom:18px}
+  .recipePane button,.editbar button,.range select{min-height:36px}
+  .inventory:not(:has(.ice)){grid-template-columns:repeat(4,1fr);column-gap:2px}
+  .presets:has(button:nth-child(4)){grid-template-columns:repeat(2,1fr)}
+  .pile .block,.pile .grip{height:27px}
+  .rack,.recipePane{scroll-margin-top:5px}
+}

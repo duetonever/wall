@@ -67,7 +67,10 @@ with sync_playwright() as pl:
     for i in range(3):
         stage(i)
         click(['[data-prize="shards"]', '[data-prize="repair"]', '[data-do="work"]'][i])
-    click('[data-action="sample0"]')
+    sample = p.locator('[data-action="sample0"]')
+    sample.focus()
+    p.keyboard.press("Enter")
+    assert sample.evaluate("(el) => el === document.activeElement")
     click('[data-slot="0,0"]')
     click('[data-action="lock"]')
     click('[data-slot="1,6"]')
@@ -115,6 +118,15 @@ with sync_playwright() as pl:
             assert payload["edits"] >= 4 and payload["lastRound"]["combos"]
     click('[data-do="daily"]')
     assert p.locator(".block").count() == 96
+    p.set_viewport_size({"width": 390, "height": 844})
+    assert p.locator("body").evaluate("(el) => el.scrollWidth <= innerWidth")
+    bar = p.locator(".deploy").bounding_box()
+    assert bar["height"] + bar["y"] <= 845
+    click('[data-action="recipePane"]')
+    assert p.locator(".recipeTitle").bounding_box()["y"] < 600
+    click('[data-action="rack"]')
+    assert p.locator(".wallLine").first.bounding_box()["y"] < 100
+    p.set_viewport_size({"width": 1280, "height": 820})
     click('[data-slot="0,7"]')
     click('[data-action="first"]')
     p.reload()
