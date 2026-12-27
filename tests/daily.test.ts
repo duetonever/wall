@@ -135,3 +135,16 @@ test('每日工坊召唤靶能验证两种打断和无控制炮的差异',()=>{
     expect(game.prevented).toBe(stack.includes('magnet')?0:2)
   }
 })
+
+test('同路重叠时抽底打王只指定首领，与普通抽底共用耗砖和冷却',()=>{
+  const wave:Spawn[]=[{...ram,kind:'skull'},{...ram,kind:'king',summoner:true},...summonedPair(.6,0)]
+  for(const targetKing of [true,false]){
+    const b=new Battle([[],[['ice','magnet','heavy','magnet']],[]],wave)
+    b.tick({aim:1,combo:true,targetKing})
+    expect(b.flights[0].target.kind).toBe(targetKing?'king':'skull')
+    expect(count(b.wall)).toBe(0)
+    expect(b.nextCombo).toBe(240)
+    for(let i=0;i<40;i++)b.tick({aim:1})
+    expect(b.prevented).toBe(targetKing?2:0)
+  }
+})

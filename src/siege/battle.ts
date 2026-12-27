@@ -6,7 +6,7 @@ export type Kind='skull'|'guard'|'runner'|'ram'|'king'
 export interface Position {lane:Road; progress:number; offset:number}
 export interface Spawn extends Position {time:number; kind:Kind;shield?:boolean; summoner?:boolean; summoned?:boolean}
 export interface Enemy extends Spawn {id:number; hp:number; stun:number; blink:number}
-export interface Input {aim:Road; depth?:number; offset?:number; fire?:boolean; combo?:boolean}
+export interface Input {aim:Road; depth?:number; offset?:number; fire?:boolean; combo?:boolean; targetKing?:boolean}
 export type Perk='shards'|'double'|'salvage'
 export interface Flight {load:Load; target:Enemy; start:number; duration:number; combo:boolean; sling?:boolean; echo?:boolean}
 export interface Effect {
@@ -257,7 +257,9 @@ export class Battle {
     }
     const combo=!!input.combo && this.frame>=this.nextCombo
     if(combo || input.fire && this.frame>=this.nextFire){
-      const e=this.target(input.aim,input.depth,input.offset)
+      const e=combo&&input.targetKing
+        ?this.enemies.find(enemy=>enemy.kind==='king'&&enemy.lane===input.aim)
+        :this.target(input.aim,input.depth,input.offset)
       if(e)this.shoot(e,combo)
     }
     this.march()

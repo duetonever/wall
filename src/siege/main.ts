@@ -322,7 +322,9 @@ function refresh(){
     caption=ammo?((b.locked!==undefined?'锁定':'自动')+' · '+laneNames[feeding]+'连投'+(next?'「'+blockNames[next]+'」':'')+' · '+extra):'注意城门，优先击破攻城锤！'
   }
   const opening=mode==='ready'&&run.stage===3
-    ?'<button data-opening="true">瞄准中路 · 抽底开战</button>':''
+    ?'<button data-opening="true">瞄准中路 · 抽底开战</button>'
+    :mode==='playing'&&king&&ammo
+      ?'<button data-king="true" '+(b.cooldown?'disabled':'')+'>抽底打王</button>':''
   html('mission',`<div class="headline"><span class="seal ${run.stage===2?'red':''}">${label}</span><strong>${run.daily?'霜冠王':stageNames[run.stage]}</strong>${opening}</div><p>${caption}</p>`)
   const waiting=mode==='playing'&&b.cooldown>0
   attack.classList.toggle('waiting',waiting)
@@ -396,6 +398,10 @@ attack.onclick=()=>{
 $('mission').onclick=e=>{
   const el=e.target as HTMLElement
   if(mode==='trial'&&el.closest('[data-again]'))trial()
+  if(mode==='playing'&&el.closest('[data-king]')){
+    const king=battle.enemies.find(e=>e.kind==='king')
+    if(king&&!battle.cooldown)queuedAim={aim:king.lane,depth:king.progress,targetKing:true}
+  }
   if(mode==='ready'&&run.stage===3&&el.closest('[data-opening]')){
     start()
     lastAim={aim:1,depth:1}

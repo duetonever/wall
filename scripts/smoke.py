@@ -181,8 +181,10 @@ with sync_playwright() as pl:
         p.clock.fast_forward(150)
     print("before summon", p.locator("#desk").inner_text(), p.locator("#boss").inner_text())
     assert "可打断" in p.locator("#mission").inner_text()
-    p.mouse.move(arena["x"] + arena["width"] / 2, arena["y"] + arena["height"] * 0.19)
-    p.keyboard.press("Space")
+    # The center skull and king overlap. Use the player's explicit target,
+    # not a screen coordinate that may hit the skull one tick later.
+    click("[data-king]:enabled")
+    assert "发射" in p.locator("#volley").inner_text()
     for _ in range(8):
         p.clock.fast_forward(150)
     print("live interruption", p.locator("#alert").inner_text())
