@@ -352,3 +352,10 @@ body.play .reports{display:flex}
 .range select,.recipePane input,.recipePane select{min-width:0;flex:1;padding:6px;border:1px solid #9d8354;border-radius:6px;background:var(--paper);color:var(--ink);font:700 14px system-ui}
 #mission:has([data-again]){display:flex;align-items:center;flex-wrap:wrap;gap:5px}
 #mission:has([data-again]) small{margin:0;font-size:13px}
+.collectionBook{margin:12px 0 0}
+.collectionBook summary{font-size:14px;color:var(--pine);font-weight:800}
+.collectionBook select{width:100%}
+.recipePane .pair button{min-width:0}
+.recipePane .pair [data-borrow] small{width:100%;font-size:11px}
+.recipePane h4{margin-top:11px;padding-top:10px}
+.recipePane p{margin-top:10px;font-size:13px;line-height:1.5}

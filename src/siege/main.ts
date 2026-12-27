@@ -367,6 +367,7 @@ $('sound').onclick=()=>{
   $('sound').innerHTML=icon(sound.enabled?'soundOn':'soundOff')
 }
 window.addEventListener('keydown',e=>{
+  if(e.target instanceof HTMLInputElement)return
   if(mode==='workshop'&&!panel.open&&(e.ctrlKey||e.metaKey)&&e.code==='KeyZ'){
     e.preventDefault()
     bench?.undo()

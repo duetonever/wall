@@ -240,3 +240,14 @@ test('多靶场实射对比同阵型首发，按存活目标累计有效震晕�
     expect(shop.wall).toEqual(before)
   }
 })
+
+import {book,decode,encode,recipeId,description} from '../src/siege/recipe'
+test('图鉴去重上层排列，配方码保留顺序，只接受已知版本四块砖',()=>{
+  expect(new Set(book.map(recipeId)).size).toBe(80)
+  for(const stack of book)expect(decode(encode(stack))).toEqual(stack)
+  expect(decode('W1-重火火弹')).toEqual(['heavy','bomb','bomb','spring'])
+  for(const code of ['W2-重火火弹','W1-重火火','W1-重火火弹重','W1-重火火冰','<b>']){
+    expect(decode(code)).toBeUndefined()
+  }
+  expect(description(['heavy','heavy','heavy','spring'])).toContain('首个目标震晕 1.6 秒')
+})

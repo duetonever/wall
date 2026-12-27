@@ -13,8 +13,41 @@ export function recipe(stack:Stack) {
     :base==='bomb' && extra.heavy ? (extra.spring?'跳跃震爆':'震荡爆破')
     :base==='bomb' && extra.stone ? '碎片火雨'
     :base==='stone' && extra.stone>=2 ? '碎石齐射'
+    :base==='spring'&&extra.bomb?'退潮焰浪'
+    :extra.heavy>=2?'重压'+baseNames[base]
+    :extra.bomb>=2?'连环爆破'
+    :extra.spring>=2?'连环弹射'
     :extra.spring?'弹射'+baseNames[base]:baseNames[base]
   const details=[baseNames[base],...(Object.keys(effects) as Block[])
     .filter(k=>extra[k]).map(k=>effects[k]+(extra[k]>1?'×'+extra[k]:''))]
   return {base,extra,name,details}
+}
+
+const kinds=Object.keys(icons) as Block[]
+export function encode(stack:Stack){return 'W1-'+stack.map(k=>icons[k]).join('')}
+export function decode(text:string):Stack|undefined{
+  const code=text.trim()
+  if(!/^W1-[石重火弹]{4}$/.test(code))return
+  return Array.from(code.slice(3),symbol=>kinds.find(k=>icons[k]===symbol)!)
+}
+
+// Upper modifiers commute in battle. Store a single entry for each distinct
+// combination while keeping the exact layer order in a shared recipe code.
+export const recipeId=([base,...rest]:Stack)=>encode([base,...rest.sort()])
+export const book:Stack[]=[]
+for(const base of kinds)for(const a of kinds)for(const b of kinds)for(const c of kinds){
+  if(a<=b&&b<=c)book.push([base,a,b,c])
+}
+
+export function description(stack:Stack){
+  const {base,extra}=recipe(stack)
+  const lines=[{
+    stone:'单体 1 伤',heavy:'同路贯穿至多 3 人，各 2 伤',
+    bomb:'同路落点前后各 22.5% 内，群体 2 伤',spring:'单体 1 伤，击退 30%（首领 3.5%）'
+  }[base]]
+  if(extra.bomb)lines.push('同路 ±22.5% 范围追加 '+extra.bomb+' 次爆炸，各 1 伤')
+  if(extra.heavy)lines.push((base==='bomb'?'范围':'首个目标')+'震晕 '+(extra.heavy*.8).toFixed(1)+' 秒')
+  if(extra.spring)lines.push('向邻路跳弹 '+extra.spring+' 次，只重复底砖效果，不继承震晕')
+  if(extra.stone)lines.push(extra.stone+' 枚追敌碎片，各 1 伤')
+  return lines.join('。')+'。'
 }

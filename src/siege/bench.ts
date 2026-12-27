@@ -1,7 +1,7 @@
 import {roads, type Road} from '../core/types'
 import {icon,$,laneNames,mini} from './art'
 import {formations,type Formation,slotKey,type Workshop,type Slot} from './workshop'
-import {blockNames, icons, recipe} from './recipe'
+import {blockNames, icons, recipe, encode,decode,book,recipeId,description} from './recipe'
 import type {Block,Stack} from './wall'
 
 const samples:Stack[]=[['heavy','bomb','bomb','spring'],['bomb','heavy','bomb','spring'],['stone','stone','stone','stone']]
@@ -23,10 +23,28 @@ export class Bench {
   aim:Road=1
   private pending?:Slot
   private clipboard?:Stack
+  private seen=new Set<string>()
+  private code=''
+  private bookOpen=false
+  private record(){
+    const stack=this.shop.wall[this.focus.lane][this.focus.col]
+    const id=recipeId(stack)
+    this.seen.add(id)
+    try{
+      const saved=JSON.parse(localStorage.getItem('wall.siege.recipes.v1')??'[]')
+      if(!Array.isArray(saved)||!saved.every(k=>typeof k==='string'&&decode(k)))return
+      for(const k of saved)this.seen.add(k)
+      localStorage.setItem('wall.siege.recipes.v1',JSON.stringify([...this.seen]))
+    }catch{/* Session progress still works without storage. */}
+  }
   private note=instruction
   private drag?:{slot:Slot;x:number;y:number;moved:boolean}
   constructor(readonly shop:Workshop,private test:()=>void,private fight:()=>void,private tap:()=>void,private save:()=>void){
     this.focus=shop.opening
+    try{
+      const saved=JSON.parse(localStorage.getItem('wall.siege.recipes.v1')??'[]')
+      if(Array.isArray(saved))for(const k of saved)if(typeof k==='string'&&decode(k))this.seen.add(k)
+    }catch{/* Optional local collection. */}
     const root=this.panel
     const highlight=(el:Element|null)=>{
       root.querySelectorAll('.borrow').forEach(n=>n.classList.remove('borrow'))
@@ -73,8 +91,15 @@ export class Bench {
       this.pick(hit)
     }
     root.onpointercancel=()=>{this.drag=undefined;this.render()}
+    root.oninput=e=>{
+      if(e.target instanceof HTMLInputElement)this.code=e.target.value
+    }
     root.onchange=e=>{
       const el=e.target as HTMLSelectElement
+      if(el.name==='recipe'&&el.value){
+        this.code=el.value
+        root.querySelector('input')!.value=this.code
+      }
       if(el.name==='formation')this.formation=el.value as Formation
       if(el.name==='aim')this.aim=Number(el.value) as Road
     }
@@ -108,7 +133,7 @@ export class Bench {
     const stack=this.shop.wall[s.lane][s.col]
     this.pending=undefined
     if(cmd==='deploy')return this.fight()
-    if(cmd==='trial')return this.test()
+    if(cmd==='trial'){this.record();return this.test()}
     if(cmd==='undo'){
       this.shop.undo()
       this.note='已撤销上一次修改。'
@@ -121,9 +146,22 @@ export class Bench {
     }else if(cmd==='lock'){
       this.shop.toggleLock(s)
       this.note=this.shop.protected(s)?'已保护此位置，一键调配不会借用。':'已允许其他垛借材。'
+    }else if(cmd==='import'){
+      const pattern=decode(this.code)
+      if(pattern){
+        this.clipboard=pattern
+        this.code=encode(pattern)
+        this.note='已读入「'+recipe(pattern).name+'」，核对借材后点套用。'
+      }else{
+        this.clipboard=undefined
+        this.note='无效配方码。格式示例 W1-重火火弹，从底向上。'
+      }
     }else if(cmd==='copy'){
       this.clipboard=stack.slice()
-      this.note='配方已复制，点目标垛的编号，再点「套用」。'
+      this.code=encode(stack)
+      this.bookOpen=true
+      this.note='已记下 '+this.code+'。选择另一垛可套用，也可手动复制下方配方码。'
+      void navigator.clipboard?.writeText(this.code).catch(()=>{})
     }else if(cmd==='paste'||cmd.startsWith('sample')){
       const plan=cmd==='paste'?this.clipboard!:samples[Number(cmd.slice(-1))]
       const {borrowed}=this.shop.preview(s,plan)
@@ -166,12 +204,23 @@ export class Bench {
       <select name="aim" aria-label="瞄准路">${roads.map(l=>`<option value="${l}" ${this.aim===l?'selected':''}>${laneNames[l]}</option>`).join('')}</select>
       </div>
       <div class="pair"><button data-action="copy">复制配方</button>${this.clipboard?preview('paste','套用',this.clipboard):'<button data-action="paste" disabled>套用</button>'}<button data-action="trial">${icon('aim')}试射</button></div>
+      <details class="collectionBook" ${this.bookOpen?'open':''}>
+      <summary>分享与图鉴 · 已试 ${this.seen.size} / ${book.length}</summary>
+      <div class="range"><input aria-label="配方码" maxlength="12" placeholder="W1-重火火弹"><button data-action="import">读入</button></div>
+      <select aria-label="配方图鉴" name="recipe"><option value="">选配方，读入后可套用</option>
+      ${book.map(pattern=>`<option value="${encode(pattern)}">${this.seen.has(recipeId(pattern))?'✓ ':''}${encode(pattern).slice(3)} · ${recipe(pattern).name}</option>`).join('')}</select>
+      </details>
       <h4>一键调配 <small>◆ 首发与锁定垛不外借</small></h4>
       <div class="presets">${samples.map((pattern,i)=>preview('sample'+i,recipe(pattern).name,pattern)).join('')}</div>
-        <p>底砖决定主效果。上层石砖加碎片、重砖震晕、火药引爆、弹簧跳到邻路。</p>
+        <p>${description(stack)}${this.shop.perks.includes('shards')?'碎石阵另加 3 枚追敌碎片。':''}</p>
     </div></div>
     <div class="deploy"><div><b>第二章 · 84 块砖</b><p>${laneNames[this.shop.first]}第 ${wall[this.shop.first].length} 垛首发，抽底后自动取砖。可直接使用当前排列。</p></div>
     <button class="primary" data-action="deploy">出战第四场 ${icon('advance')}</button></div>`
+    const bookPanel=this.panel.querySelector('details')!
+    bookPanel.ontoggle=()=>{if(bookPanel.isConnected)this.bookOpen=bookPanel.open}
+    const input=this.panel.querySelector('input')!
+    input.value=this.code
+    input.onfocus=()=>input.select()
     const key=focusKey?.slot?'slot':focusKey?.action?'action':undefined
     if(key)this.panel.querySelector<HTMLElement>('[data-'+key+'="'+focusKey![key]+'"]')?.focus({preventScroll:true})
   }
