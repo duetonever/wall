@@ -48,6 +48,22 @@ def check(browser, origin):
     )
     expect(phone.locator("#count")).not_to_have_text("72", timeout=10000)
     session.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    # Reproduce GPU context loss after firing. Pausing must preserve live ammo
+    # and targets; only an explicit reload should return to the checkpoint.
+    lost = phone.locator("#world").evaluate("""canvas => {
+        const ext=canvas.getContext("webgl2").getExtension("WEBGL_lose_context")
+        if (!ext) return false
+        ext.loseContext()
+        return true
+    }""")
+    if lost:
+        expect(phone.locator("#viewNote")).to_be_visible()
+        expect(phone.locator("#modal")).to_contain_text("轻量 2D")
+        assert phone.locator("#world").evaluate("el => !!el.getContext('2d')")
+        assert int(phone.locator("#count").inner_text()) < 72
+        phone.locator('[data-do="back"]').tap()
+        expect(phone.locator("#modal")).not_to_be_visible()
+        print("Live WebGL loss -> paused 2D, checkpoint preserved")
     phone.reload()
     phone.locator('[data-do="confirm"]').tap()
     phone.locator('[data-do="back"]').tap()

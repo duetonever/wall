@@ -331,11 +331,11 @@ function panelBack(){
   if(panel.classList.contains('confirm')){
     if(pending)resumePanel(pending.run,!!pending.shop,unlocked)
     else if(mode==='result')endPanel(run)
-    else pausePanel(run)
+    else pausePanel(run,board instanceof SiegeBoard)
     return
   }
   if(panel.classList.contains('summary')&&mode==='result'||panel.classList.contains('rewards'))return
-  if(fromPause&&panel.classList.contains('help')){pausePanel(run);fromPause=false;return}
+  if(fromPause&&panel.classList.contains('help')){pausePanel(run,board instanceof SiegeBoard);fromPause=false;return}
   closePanel()
   last=lastDraw=0
 }
@@ -343,7 +343,7 @@ function pause(){
   if(['loading','result','workshop','trial'].includes(mode)||panel.open)return
   esc()
   fromPause=false
-  pausePanel(run)
+  pausePanel(run,board instanceof SiegeBoard)
 }
 panel.oncancel=e=>{e.preventDefault();panelBack()}
 panel.onclick=e=>{
@@ -362,10 +362,14 @@ panel.onclick=e=>{
   switch(button.dataset.do){
     case 'daily':switchRun(today());break
     case 'campaign':switchRun();break
+    case 'lite':
+      activateLight()
+      pausePanel(run,false)
+      break
     case 'card':exportCard(run);break
     case 'export':exportSummary(run);break
     case 'back':panelBack();break
-    case 'menu':pausePanel(run);break
+    case 'menu':pausePanel(run,board instanceof SiegeBoard);break
     case 'help':fromPause=fromPause||panel.classList.contains('summary');helpPanel();break
     case 'notices':credits();break
     case 'confirm':confirmPanel(run.daily);break
@@ -507,6 +511,18 @@ function draw(t:number){
   board.render(b,elapsed,cursor?.aim,mode==='ready')
   feedback.draw(b,cursor)
 }
+function activateLight(){
+  // A WebGL canvas cannot be rebound to 2D. Keep the overlay (and thus input
+  // bindings) and the existing Battle while replacing only the world layer.
+  const canvas=$<HTMLCanvasElement>('world')
+  const replacement=canvas.cloneNode(false) as HTMLCanvasElement
+  canvas.replaceWith(replacement)
+  const old=board
+  board=new CanvasBoard(replacement)
+  board.render(battle,0,cursor?.aim)
+  if(old instanceof SiegeBoard)old.dispose()
+  last=lastDraw=accumulator=0
+}
 async function init(){
   sound.prepare()
   const canvas=$<HTMLCanvasElement>('world')
@@ -518,12 +534,18 @@ async function init(){
     }else{
       board=new SiegeBoard(canvas)
       await board.init()
+      const fallback=()=>{
+        if(!canvas.isConnected)return
+        if(mode==='playing')pause()
+        activateLight()
+        if(panel.classList.contains('summary')&&panel.open&&mode==='playing')pausePanel(run,false)
+        $('viewNote').hidden=false
+      }
+      canvas.addEventListener('webglcontextlost',fallback,{once:true})
+      if(canvas.getContext('webgl2')?.isContextLost())fallback()
     }
   }catch(error){
-    // A canvas already bound to WebGL cannot acquire a 2D context.
-    const replacement=canvas.cloneNode(false) as HTMLCanvasElement
-    canvas.replaceWith(replacement)
-    board=new CanvasBoard(replacement)
+    activateLight()
     console.warn('3D 加载失败，切换轻量沙盘',error)
   }
   const day=location.hash.match(/^#daily-(\d{1,5})$/)

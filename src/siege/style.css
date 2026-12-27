@@ -332,7 +332,7 @@ pre{user-select:text;overflow:auto;max-height:49vh;font-size:12px;white-space:pr
 .pile.borrow{outline:3px dashed var(--red)}
 .recipePane [data-borrow]{flex-wrap:wrap;white-space:normal}
 .recipePane [data-borrow] small{font-size:12px;color:var(--pine)}
-#saveWarning{color:#8e301c;font-weight:bold;margin:8px 0}
+#viewNote,#saveWarning{color:#8e301c;font-weight:bold;margin:8px 0}
 .tracks{flex:1;display:grid;gap:3px}
 .tracks .track{height:5px}
 #resolved{background:#ffc74b}

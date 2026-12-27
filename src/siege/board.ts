@@ -91,6 +91,7 @@ export class SiegeBoard {
     this.trails=new Pieces(scene,new T.SphereGeometry(1,7,5),64,plain(0xffffff))
     this.piles=[...Object.values(this.blocks),this.cap,this.shadows,this.chips,this.trails]
   }
+  dispose(){this.stage?.dispose()}
   private build(b:Battle){
     this.ammo.visible=false
     const selected=b.source(true)

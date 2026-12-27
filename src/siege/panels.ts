@@ -57,11 +57,11 @@ export function endPanel(run:Campaign){
     <div class="dialogButtons">${action('work',run.daily?'重组再战':'重组再战第四场')}${run.daily?action('campaign','返回战役'):action('daily','每日挑战')}${action('card','保存战绩图')}${action('confirm','再来一局',true)}</div>${exportLink}`)
 }
 
-export function pausePanel(run:Campaign){
+export function pausePanel(run:Campaign,three:boolean){
   const lifted=run.rewards.map(r=>prizes[r].name).join(' · ')
   showPanel('summary',`${badge(run.daily?'每日挑战 · 霜冠王':'第 '+(run.stage+1)+' 战 · '+stageNames[run.stage])}<h2>战斗暂停</h2>
-    <p>${lifted||'按住左键连投，右键整垛抽底。'}</p>
-    <div class="pauseActions">${action('back','继续游戏',true)}${action('help','查看玩法')}${action('retry','重试本场')}${run.stage===3?action('work','重新砌墙'):''}${run.daily?action('campaign','返回战役'):action('confirm','从头再来')}</div>`)
+    <p>${three?'':'轻量 2D · '}${lifted||'按住左键连投，右键整垛抽底。'}</p>
+    <div class="pauseActions">${action('back','继续游戏',true)}${action('help','查看玩法')}${three?action('lite','切到轻量 2D'):''}${action('retry','重试本场')}${run.stage===3?action('work','重新砌墙'):''}${run.daily?action('campaign','返回战役'):action('confirm','从头再来')}</div>`)
 }
 export function resumePanel(run:Campaign,draft:boolean,unlocked:boolean){
   showPanel('resume',`${badge(run.daily?'每日挑战 · '+dateLabel(run.seed):'本机存档')}<h2>${draft?'继续砌墙？':run.daily?'继续挑战霜冠王？':'继续第 '+(run.stage+1)+' 战？'}</h2>

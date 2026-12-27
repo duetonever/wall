@@ -62,6 +62,10 @@ export class Stage {
     this.scenery.add(...lights(true),island())
     canvas.addEventListener('webglcontextrestored',()=>{this.width=0})
   }
+  dispose(){
+    this.background.dispose()
+    this.renderer.dispose()
+  }
   draw(){
     const cssWidth=this.canvas.clientWidth
     if(!cssWidth)return
