@@ -187,14 +187,16 @@ export class Bench {
   private updateForecast(){
     const {shop,formation,aim,focus,panel}=this
     const {current,baseline}=shop.compare(focus,formation,aim)
-    const format=(shot:typeof current)=>shot.damage+' 伤 · '+shot.kills+' 击破 · 控制 '+shot.stun+' 秒'
+    const effect=(shot:typeof current)=>'prevented' in shot
+      ?shot.prevented?'拦下 2 人':'援军到场':shot.kills+' 击破'
+    const format=(shot:typeof current)=>shot.damage+' 伤 · '+effect(shot)+' · 控制 '+shot.stun+' 秒'
     const status=panel.querySelector<HTMLElement>('.forecast')!
-    const lead=formation==='opening'?'开战即抽底，瞄准'+laneNames[aim]+'前排':formations[formation]+' · '+laneNames[aim]
+    const lead=formation==='summon'?'召唤前 0.6 秒，直击霜冠王':formation==='opening'?'开战即抽底，瞄准'+laneNames[aim]+'前排':formations[formation]+' · '+laneNames[aim]
     status.innerHTML='<b>'+lead+'</b><br>所选　'+format(current)+'<br>入坊　'+format(baseline)
     this.presets.forEach((stack,i)=>{
       const btn=panel.querySelector<HTMLButtonElement>('[data-action="sample'+i+'"]')!
       const shot=btn.disabled?undefined:shop.measure(stack,formation,aim)
-      btn.querySelector('em')!.textContent=shot?shot.damage+' 伤 · '+shot.kills+' 击破':''
+      btn.querySelector('em')!.textContent=shot?shot.damage+' 伤 · '+effect(shot):''
     })
   }
   render(){
@@ -281,7 +283,7 @@ export class Bench {
 
   private mount(){
     const wall=this.shop.wall
-    this.panel.innerHTML=`<div class="shopTitle"><div><h2>自由重组</h2><p>${this.daily?'每日挑战 · 寒冰可打断霜冠王召唤，磁石可聚敌。':'下一战 · 重甲潮　中路重甲纵队，两侧快兵突袭。'}</p></div>
+    this.panel.innerHTML=`<div class="shopTitle"><div><h2>自由重组</h2><p>${this.daily?'每日挑战 · 靶场选「霜冠王召唤」，试试寒冰和震晕。':'下一战 · 重甲潮　中路重甲纵队，两侧快兵突袭。'}</p></div>
     <div class="inventory">${names(wall.flat(2)).filter(([,n])=>n).map(([k,n])=>`<span><i class="sample ${k}"></i>${blockNames[k]} <b>${n}</b></span>`).join('')}</div></div>
     <div class="shopBody">
     <div class="rack"><div class="flow"><span>连投从左侧取顶砖 →</span><span>← 抽底从最右垛开始</span></div>
@@ -295,7 +297,7 @@ export class Bench {
       <div class="row"><span class="seal"></span><button data-action="lock"></button><button data-action="first"></button></div>
       <div class="recipeTitle"></div>
       <div class="range">
-      <select name="formation" aria-label="靶场阵型">${Object.entries(formations).map(([k,label])=>`<option value="${k}">${label}</option>`).join('')}</select>
+      <select name="formation" aria-label="靶场阵型">${Object.entries(formations).filter(([key])=>key!=='summon'||this.daily).map(([k,label])=>`<option value="${k}">${label}</option>`).join('')}</select>
       <select name="aim" aria-label="瞄准路">${roads.map(l=>`<option value="${l}" ${this.aim===l?'selected':''}>${laneNames[l]}</option>`).join('')}</select>
       </div>
       <div class="forecast" role="status"></div>

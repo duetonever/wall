@@ -32,6 +32,7 @@ npm run dev
 | `npm test` | 运行战斗、重组、奖励路线及旧版回归测试 |
 | `npm run build:siege` | 类型检查并生成单文件 `dist-siege/siege.html` |
 | `npm run build` | 构建旧版 `dist/index.html` |
+| `node node_modules/vite-node/vite-node.mjs scripts/daily-balance.ts` | 按准备帧和首发锁路规则比较 30 天、7 种固定策略 |
 | `node node_modules/vite-node/vite-node.mjs scripts/siege-balance.ts` | 用固定输入策略模拟不同奖励路线 |
 
 新战役位于 `src/siege/`。运行 `npm run release:siege` 生成许可、检查类型、构建并同步 `play/siege.html`。超过 2,300,000 字节会停止同步。仓库已包含处理好的模型，无需重新下载素材。

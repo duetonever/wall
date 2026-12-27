@@ -158,6 +158,37 @@ with sync_playwright() as pl:
             assert payload["edits"] >= 4 and payload["lastRound"]["combos"]
     click('[data-do="daily"]')
     assert p.locator(".block").count() == 96
+    p.locator('select[name="formation"]').select_option("summon")
+    assert "拦下 2 人" in p.locator(".forecast").inner_text()
+    click('[data-action="trial"]')
+    for _ in range(8):
+        p.clock.fast_forward(150)
+    assert "打断成功" in p.locator("#mission").inner_text()
+    click("#attack")
+    assert p.locator(".block").count() == 96
+    # At the seeded day's first summon, reserve the ice stack and hit
+    # the king directly. Do not inject combat state or change his HP.
+    click('[data-action="deploy"]')
+    click("#attack")
+    arena = p.locator("#marks").bounding_box()
+    # Protect the outer ice column from the initial guard rush.
+    p.mouse.move(arena["x"] + arena["width"] / 2, arena["y"] + arena["height"] * 0.4)
+    p.mouse.down()
+    for _ in range(36):
+        p.clock.fast_forward(150)
+    p.mouse.up()
+    for _ in range(24):
+        p.clock.fast_forward(150)
+    print("before summon", p.locator("#desk").inner_text(), p.locator("#boss").inner_text())
+    assert "可打断" in p.locator("#mission").inner_text()
+    p.mouse.move(arena["x"] + arena["width"] / 2, arena["y"] + arena["height"] * 0.19)
+    p.keyboard.press("Space")
+    for _ in range(8):
+        p.clock.fast_forward(150)
+    print("live interruption", p.locator("#alert").inner_text())
+    assert "打断召唤" in p.locator("#alert").inner_text()
+    p.keyboard.press("KeyP")
+    click('[data-do="work"]')
     p.set_viewport_size({"width": 390, "height": 844})
     assert p.locator("body").evaluate("(el) => el.scrollWidth <= innerWidth")
     bar = p.locator(".deploy").bounding_box()

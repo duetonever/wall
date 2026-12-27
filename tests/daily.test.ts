@@ -111,3 +111,27 @@ test('实战开场预报与真实出战首炮一致，切换首发和瞄准路�
     expect(shop.wall).toEqual(original)
   }
 })
+
+import {interruption,summonedPair} from '../src/siege/daily'
+
+test('打断提示严格匹配生成顺序、飞行帧和控制边界',()=>{
+  const stacks:Stack[]=[['ice'],['stone','heavy'],['heavy','ice'],['magnet'],['bomb','ice','heavy']]
+  for(const stack of stacks)for(const gap of [0,1,22,23,45,46,47,69,70,71,93,94,95]){
+    const b=new Battle([[],[[...stack]],[]],[{...ram,time:0,kind:'king',summoner:true},...summonedPair(gap/60,2)])
+    b.tick({aim:1,combo:true})
+    for(let i=0;i<=gap;i++)b.tick({aim:1})
+    expect(b.prevented===2).toBe(interruption(stack,0,gap/60)==='now')
+  }
+})
+
+test('每日工坊召唤靶能验证两种打断和无控制炮的差异',()=>{
+  const shop=new Campaign(20700,true).rebuild()
+  for(const stack of [['ice','stone','stone','stone'],['bomb','heavy','stone','stone'],['bomb','magnet','bomb','spring']] as Stack[]){
+    expect(shop.arrange(shop.opening,stack)).toEqual([])
+    const current=shop.compare(shop.opening,'summon',1).current
+    const game=shop.trial(shop.opening,'summon',1)
+    while(game.frame<40)game.tick({aim:1})
+    expect(current).toMatchObject({prevented:game.prevented})
+    expect(game.prevented).toBe(stack.includes('magnet')?0:2)
+  }
+})

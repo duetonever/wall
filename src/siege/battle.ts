@@ -17,6 +17,10 @@ export const health={skull:1,runner:1,guard:2,ram:4,king:26}
 const approach={skull:8,guard:9,runner:5,ram:10,king:21}
 export const hz=60
 export const blastRange=.225
+export const comboFlight=22
+export const heavyStun=48
+export const iceStun=24
+export const iceBase=72
 
 // All game time is in integer ticks, even when an animation skips a frame.
 export class Battle {
@@ -91,7 +95,7 @@ export class Battle {
       this.stats.throws++
     }
     // A single released right behind a combination must not overtake its payload.
-    const duration=combo?22:Math.max(16,this.nextCombo-4*hz+24-this.frame)
+    const duration=combo?comboFlight:Math.max(16,this.nextCombo-4*hz+24-this.frame)
     this.flights.push({load,target:enemy,start:this.frame,duration,combo})
     this.reserve=restock(this.wall,from,load.stack,this.reserve)
     if(!combo && this.perks.includes('double') && this.stats.throws%4===0){
@@ -142,13 +146,13 @@ export class Battle {
     this.visual('freeze',e)
   }
   private strike(base:Block,target:Enemy,stun:number,delay:number){
-    if(base==='ice')this.freeze(target,72)
+    if(base==='ice')this.freeze(target,iceBase)
     if(base==='magnet')this.gather(target,1)
     const line=this.enemies.filter(e=>e.lane===target.lane)
     line.sort((a,b)=>a===target?-1:b===target?1:Math.abs(a.progress-target.progress)-Math.abs(b.progress-target.progress))
     const hits=base==='heavy'?line.slice(0,3):base==='bomb'?line.filter(e=>Math.abs(e.progress-target.progress)<blastRange):[target]
     if(stun)for(const e of base==='bomb'?hits:[target]){
-      e.stun=Math.max(e.stun,stun*48)
+      e.stun=Math.max(e.stun,stun*heavyStun)
       this.visual('stun',e,undefined,delay)
     }
     if(base==='bomb')this.blast(target,2,delay)
@@ -173,7 +177,7 @@ export class Battle {
     }
     if(extra.magnet)this.gather(target,extra.magnet)
     if(extra.ice)for(const e of this.enemies)
-      if(e.lane===target.lane&&Math.abs(e.progress-target.progress)<blastRange)this.freeze(e,24*extra.ice)
+      if(e.lane===target.lane&&Math.abs(e.progress-target.progress)<blastRange)this.freeze(e,iceStun*extra.ice)
     const hits=this.strike(base,target,extra.heavy,0)
     for(let i=0;i<extra.bomb;i++)this.blast(hits[i%hits.length],1,(i+1)*4)
     let at=target

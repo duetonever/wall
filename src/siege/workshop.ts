@@ -1,4 +1,5 @@
 import {roads,type Road} from '../core/types'
+import {summonedPair} from './daily'
 import {stages} from './stages'
 import {Battle,type Perk,type Spawn} from './battle'
 import type {Stack, Wall} from './wall'
@@ -129,7 +130,10 @@ export class Workshop {
     while(!game.lastCombo&&game.frame<108&&game.result==='playing')game.tick({aim})
     // Survivors have already spent one tick of control during march.
     const frames=game.enemies.reduce((n,e)=>n+(e.stun?e.stun+1:0),0)
-    return {damage:game.stats.damage,kills:game.stats.kills,stun:frames/60}
+    const impact={damage:game.stats.damage,kills:game.stats.kills,stun:frames/60}
+    if(formation!=='summon')return impact
+    while(game.nextSummon&&game.result==='playing'&&game.frame<108)game.tick({aim})
+    return {...impact,prevented:game.prevented}
   }
 }
 
@@ -139,11 +143,15 @@ function fireTrial(game:Battle,from:Road,formation:Formation,aim:Road){
   game.tick({aim,combo:true})
 }
 
-export const formations={opening:'实战开场',group:'常规群怪',guards:'重甲纵队',rams:'攻城锤突击',king:'铁冠王单体'}
+export const formations={opening:'实战开场',group:'常规群怪',guards:'重甲纵队',rams:'攻城锤突击',king:'铁冠王单体',summon:'霜冠王召唤'}
 export type Formation=keyof typeof formations
 function targets(formation:Formation,aim:Road):Spawn[]{
   // Daily and campaign share the entire first wave.
   if(formation==='opening')return stages[3].filter(s=>s.time===0)
+  if(formation==='summon')return [
+    {lane:aim,time:0,progress:.17,kind:'king',summoner:true,offset:0},
+    ...summonedPair(.6,aim===0?2:0)
+  ]
   if(formation==='king')return [{lane:aim,time:0,progress:.45,kind:'king',offset:0}]
   if(formation==='rams')return roads.map(lane=>({lane,time:0,progress:.58,kind:'ram',offset:0}))
   return roads.flatMap(lane=>[.68,.53,.36,.17].map((progress,i):Spawn=>({

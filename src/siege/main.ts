@@ -3,7 +3,7 @@ import {Sound} from '../audio/sound'
 import {roads,type Road} from '../core/types'
 import {CanvasBoard} from './canvasBoard'
 import {SiegeBoard,pointOnLane} from './board'
-import {today,dateLabel} from './daily'
+import {today,dateLabel,interruption} from './daily'
 import {Campaign, type Reward} from './campaign'
 import {$,stageNames,icon,mini,intros,laneNames,prizes} from './art'
 import {count,end,size} from './wall'
@@ -295,7 +295,9 @@ function refresh(){
   if(preview){
     attack.disabled=false
     const fired=bench!.shop.wall[bench!.focus.lane][bench!.focus.col]
-    const msg=b.lastCombo?report:recipe(fired).name+' · 飞行中'
+    const result=bench!.formation==='summon'
+      ?b.nextSummon?' · 等待召唤':b.prevented?' · 打断成功，拦下 2 人':' · 援军到场':''
+    const msg=b.lastCombo?report+result:recipe(fired).name+' · 飞行中'
     html('mission','<button data-again="true">再试一炮</button><small>'+msg+'</small>')
     html('attack','返回工坊')
     attack.classList.remove('waiting')
@@ -309,7 +311,14 @@ function refresh(){
   if(mode==='playing'){
     const feeding=b.source(),feed=b.wall[feeding]
     const next=feed[end(feed,false)]?.at(-1)
-    const extra=perkInfo||(b.locked!==undefined?'再点路名解除':b.cooldown?'扫射两翼':touchMode()?'点抽底发射组合':'右键或空格抽底')
+    let extra=perkInfo||(b.locked!==undefined?'再点路名解除':b.cooldown?'扫射两翼':touchMode()?'点抽底发射组合':'右键或空格抽底')
+    const summon=king?.summoner?b.nextSummon:undefined
+    if(summon&&stack&&!b.cooldown&&summon.time-b.seconds<=2.5){
+      const window=interruption(stack,b.frame,summon.time)
+      if(window==='now')extra='现在抽底直击霜冠王可打断'
+      else if(window==='early')extra='瞄准霜冠王，稍等再抽底'
+      else if(window==='none')extra='需寒冰或上层重砖打断'
+    }
     caption=ammo?((b.locked!==undefined?'锁定':'自动')+' · '+laneNames[feeding]+'连投'+(next?'「'+blockNames[next]+'」':'')+' · '+extra):'注意城门，优先击破攻城锤！'
   }
   const opening=mode==='ready'&&run.stage===3
@@ -514,7 +523,7 @@ function tick(){
   const cooling=b.cooldown>0
   // Pointer moves between the tap and the next physics tick must not
   // redirect a volley. A prior projectile can still clear its lane first.
-  b.tick({...queuedAim??lastAim,fire:held||press,combo:!!queuedAim})
+  b.tick({...(queuedAim??lastAim),fire:held||press,combo:!!queuedAim})
   if(queuedAim&&b.stats.combos===beforeCombo&&count(b.wall)){
     b.controls.emptyCombo++
     notify('目标已清空，未消耗砖块',850)
