@@ -2,38 +2,19 @@
 
 城墙就是弹药。开局有 72 块砖，按住左键拆墙连投，遇到重甲纵队就抽掉底砖，把整垛墙砸出去。守完第一章，你可以重新砌墙，自己设计第四场的第一炮。
 
-**[下载四场试玩版](https://github.com/duetonever/wall/raw/refs/heads/main/play/siege.html)** · [玩法与配方](四场试玩.md) · [旧版五波守城](CLASSIC.md)
+[在线直玩（维护者部署后开放）](https://duetonever.github.io/wall/siege.html) · **[下载四场试玩版](https://github.com/duetonever/wall/raw/refs/heads/main/play/siege.html)** · [玩法与配方](docs/GUIDE.md) · [旧版五波守城](CLASSIC.md)
 
-下载后用支持 WebGL 2 的 Chrome 或 Edge 打开 `siege.html`。模型和音效都在文件里，可以离线玩。进度保留在当前页面，刷新或关闭会重新开局。
+下载后用支持 WebGL 2 的 Chrome 或 Edge 打开 `siege.html`。模型和音效都在文件里，可以离线玩。在允许本地存储的浏览器中，刷新可恢复本场起点或最近的工坊排列。
 
 ![第四场重甲潮，右路抽底触发跳跃震爆，击破六个敌人](docs/siege.png)
 
-## 操作
+## 快速上手
 
-| 输入 | 动作 |
-| --- | --- |
-| 按住左键，移动准星 | 从内垛顶端连续投砖，瞄准空路时停火 |
-| 右键或空格 | 抽掉外垛底砖，发动组合攻击，冷却 4 秒 |
-| 1 / 2 / 3 | 锁定左、中、右路取砖，仍然可以跨路攻击 |
-| Q | 恢复自动取砖 |
-| Esc | 暂停、查看玩法或重试本场 |
+按住左键扫射，右键或空格发动组合炮。用 1、2、3 锁定取砖路，Q 恢复自动。按 P 或 Esc 暂停。触屏在敌人下方按住拖动，点「抽底」发炮。
 
-触屏可按住敌阵拖动连投，点「抽底」发动组合，点城门路名切换取砖来源。
+击败第三场铁冠王后，在工坊把重砖、火药、火药和弹簧从下往上排，试射后点「设为首发」。第四场优先瞄准中路。详见[操作、组合数值与存档](docs/GUIDE.md)。
 
-## 四场连战
-
-1. **登陆战**　清掉前锋，优先处理会反复撞墙的攻城锤。
-2. **双翼突袭**　留意两路快兵。前两战胜利后各补 40 块砖，再从能力升级、特效砖和工兵补给中选一项。
-3. **铁冠王**　击破首领后，三路各增加一垛。带着本局获得的特效砖重组 84 块砖。
-4. **重甲潮**　用新组合迎击中路重甲。通关后可以回工坊换个配方再战第四场。
-
-## 在工坊设计第一炮
-
-底砖决定主效果，上层砖提供附加效果。试试从下到上放入 **重砖、火药、火药、弹簧**，打出贯穿、追加爆炸和跨路跳弹。把底砖和一块火药交换，就能改成范围震爆。
-
-点两块砖交换，或拖动编号搬整垛。试射不会消耗库存。点「设为首发」后，再出战第四场。
-
-![重组工坊，三路各七垛，右侧可查看组合并试射](docs/workshop.png)
+![重组工坊，三路各七垛](docs/workshop.png)
 
 ## 本地开发
 
@@ -53,6 +34,10 @@ npm run dev
 | `npm run build` | 构建旧版 `dist/index.html` |
 | `node node_modules/vite-node/vite-node.mjs scripts/siege-balance.ts` | 用固定输入策略模拟不同奖励路线 |
 
-新战役位于 `src/siege/`。更新试玩包时，将验证过的 `dist-siege/siege.html` 复制到 `play/siege.html`。仓库已包含处理好的模型，无需重新下载素材。
+新战役位于 `src/siege/`。运行 `npm run release:siege` 生成许可、检查类型、构建并同步 `play/siege.html`。超过 2,300,000 字节会停止同步。仓库已包含处理好的模型，无需重新下载素材。
 
 角色、场景和音效来源见 [资源与许可](CREDITS.md)。
+
+## Pages 与离线分发
+
+运行 `npm run release:siege`、`npm run build`、`npm run stage:pages`，在 `dist-pages/` 检查双入口门户、新战役和经典版。PR 和 main 提交只验证并提供离线构建产物。维护者决定上线时，在仓库 Pages 设置中选择 GitHub Actions，再从 main 手动运行 **Check and package wall**。根路径为双模式门户，`/siege.html` 直达新战役，`/classic.html` 打开经典版。
