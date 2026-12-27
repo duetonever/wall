@@ -19,7 +19,7 @@ const instruction='点两块砖交换，或拖动垛顶的编号交换整垛。'
 export class Bench {
   private panel=$('workshop')
   focus:Slot
-  formation:Formation='group'
+  formation:Formation='opening'
   aim:Road=1
   private pending?:Slot
   private clipboard?:Stack
@@ -110,6 +110,7 @@ export class Bench {
       }
       if(el.name==='formation')this.formation=el.value as Formation
       if(el.name==='aim')this.aim=Number(el.value) as Road
+      if(el.name==='aim'||el.name==='formation')this.updateForecast()
     }
     root.onclick=e=>{
       const el=e.target as HTMLElement
@@ -181,6 +182,19 @@ export class Bench {
       this.note=missing.length?'缺少 '+names(missing).filter(([,n])=>n).map(([k,n])=>blockNames[k]+' × '+n).join('、')+'，首发和锁定垛不借材。':borrowed.length?'已借材：'+borrowed.map(format).join('、'):'已在垛内调整。'
     }
     this.render()
+  }
+  private updateForecast(){
+    const {shop,formation,aim,focus,panel}=this
+    const {current,baseline}=shop.compare(focus,formation,aim)
+    const format=(shot:typeof current)=>shot.damage+' 伤 · '+shot.kills+' 击破 · 控制 '+shot.stun+' 秒'
+    const status=panel.querySelector<HTMLElement>('.forecast')!
+    const lead=formation==='opening'?'开战即抽底，瞄准'+laneNames[aim]+'前排':formations[formation]+' · '+laneNames[aim]
+    status.innerHTML='<b>'+lead+'</b><br>所选　'+format(current)+'<br>入坊　'+format(baseline)
+    this.presets.forEach((stack,i)=>{
+      const btn=panel.querySelector<HTMLButtonElement>('[data-action="sample'+i+'"]')!
+      const shot=btn.disabled?undefined:shop.measure(stack,formation,aim)
+      btn.querySelector('em')!.textContent=shot?shot.damage+' 伤 · '+shot.kills+' 击破':''
+    })
   }
   render(){
     if(this.lastSave!==this.shop.edits){
@@ -254,6 +268,7 @@ export class Bench {
     }
     preview('paste',this.clipboard)
     this.presets.forEach((pattern,i)=>preview('sample'+i,pattern))
+    this.updateForecast()
     if(this.catalogProgress!==progress){
       this.catalogProgress=progress
       el('.collectionBook summary').textContent='分享与图鉴 · 已试 '+progress+' / '+catalog.length
@@ -282,6 +297,7 @@ export class Bench {
       <select name="formation" aria-label="靶场阵型">${Object.entries(formations).map(([k,label])=>`<option value="${k}">${label}</option>`).join('')}</select>
       <select name="aim" aria-label="瞄准路">${roads.map(l=>`<option value="${l}" ${this.aim===l?'selected':''}>${laneNames[l]}</option>`).join('')}</select>
       </div>
+      <div class="forecast" role="status"></div>
       <div class="pair"><button data-action="copy">复制配方</button><button data-action="paste">套用<small></small></button><button data-action="trial">${icon('aim')}试射</button></div>
       <details class="collectionBook">
       <summary></summary>
@@ -289,7 +305,7 @@ export class Bench {
       <select aria-label="配方图鉴" name="recipe"></select>
       </details>
       <h4>一键调配 <small>◆ 首发与锁定垛不外借</small></h4>
-      <div class="presets">${this.presets.map((pattern,i)=>`<button data-action="sample${i}">${recipe(pattern).name}<small></small></button>`).join('')}</div>
+      <div class="presets">${this.presets.map((pattern,i)=>`<button data-action="sample${i}">${recipe(pattern).name}<em></em><small></small></button>`).join('')}</div>
       <p></p>
     </div></div>
     <div class="deploy"><div><b>${this.daily?'每日挑战':'第二章'} · ${count(wall)} 块砖</b><p></p></div>

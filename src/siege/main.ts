@@ -183,7 +183,7 @@ function trial(){
     const diff=Number((current[key]-baseline[key]).toFixed(1))
     return (diff>0?'+':'')+diff
   }
-  report=formations[formation]+' · '+laneNames[aim]+' · 对比入坊时'+laneNames[shop.originalFirst]+'首发<br>伤害 '+current.damage+'（'+delta('damage')+'） 击破 '+current.kills+'（'+delta('kills')+'） 震晕 '+current.stun+' 秒（'+delta('stun')+'）'
+  report=formations[formation]+' · '+laneNames[aim]+' · 对比入坊时'+laneNames[shop.originalFirst]+'首发<br>伤害 '+current.damage+'（'+delta('damage')+'） 击破 '+current.kills+'（'+delta('kills')+'） 控制 '+current.stun+' 秒（'+delta('stun')+'）'
   setMode('trial')
   scrollTo(0,0)
   sound.play('break')
@@ -265,7 +265,9 @@ function refresh(){
     const extra=perkInfo|| (touchMode()?'点抽底发射组合':'右键或空格抽底')
     caption=ammo?((b.locked!==undefined?'锁定':'自动')+' · '+laneNames[feeding]+'连投'+(next?'「'+blockNames[next]+'」':'')+' · '+extra):'注意城门，优先击破攻城锤！'
   }
-  html('mission',`<div class="headline"><span class="seal ${run.stage===2?'red':''}">${label}</span><strong>${run.daily?'霜冠王':stageNames[run.stage]}</strong></div><p>${caption}</p>`)
+  const opening=mode==='ready'&&run.stage===3
+    ?'<button data-opening="true">瞄准中路 · 抽底开战</button>':''
+  html('mission',`<div class="headline"><span class="seal ${run.stage===2?'red':''}">${label}</span><strong>${run.daily?'霜冠王':stageNames[run.stage]}</strong>${opening}</div><p>${caption}</p>`)
   const waiting=mode==='playing'&&b.cooldown>0
   attack.classList.toggle('waiting',waiting)
   attack.style.setProperty('--cool',(1-b.cooldown/4)*100+'%')
@@ -335,7 +337,15 @@ attack.onclick=()=>{
   else if(mode==='trial')openBench()
   else charge()
 }
-$('mission').onclick=e=>{if(mode==='trial'&&(e.target as HTMLElement).closest('[data-again]'))trial()}
+$('mission').onclick=e=>{
+  const el=e.target as HTMLElement
+  if(mode==='trial'&&el.closest('[data-again]'))trial()
+  if(mode==='ready'&&run.stage===3&&el.closest('[data-opening]')){
+    start()
+    lastAim={aim:1,depth:1}
+    charge()
+  }
+}
 
 function panelBack(){
   if(panel.classList.contains('resume'))return

@@ -387,3 +387,19 @@ body.play .reports{display:flex}
   .pile .block,.pile .grip{height:27px}
   .rack,.recipePane{scroll-margin-top:5px}
 }
+
+.forecast{font-size:13px;line-height:1.65;padding:8px 10px;color:var(--pine);border-left:3px solid var(--pine);background:var(--paper);margin:8px 0 12px;font-variant-numeric:tabular-nums}
+.presets button em{font-size:12px;font-style:normal;font-weight:600}
+.presets button em:empty{display:none}
+@media(min-width:801px){.presets button em{order:3;flex-basis:100%;text-align:left}}
+
+#mission .headline:has([data-opening]){flex-wrap:wrap}
+#mission [data-opening]{background:#d5f2db;color:var(--pine);min-height:36px;padding:6px 9px}
+@media(min-width:801px){
+  body.inShop #workshop{overflow:clip}
+  .deploy{position:sticky;bottom:0;z-index:3;background:var(--paper)}
+}
+@media(max-height:565px) and (orientation:landscape){
+  #mission .headline:has([data-opening]) strong,#mission .headline:has([data-opening]) .seal{display:none}
+  #mission [data-opening]{font-size:12px;min-height:30px}
+}

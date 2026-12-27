@@ -84,3 +84,27 @@ test('击杀霜冠王立即撤去未来召唤，保留正常来敌且不改动�
   expect(b.result).toBe('won')
   expect(b.seconds).toBeLessThan(2)
 })
+
+test('实战开场预报与真实出战首炮一致，切换首发和瞄准路都不改库存',()=>{
+  for(const day of [20700,20701,20702]){
+    const run=new Campaign(day,true)
+    const shop=run.rebuild()
+    const original=structuredClone(shop.wall)
+    for(const lane of [0,1,2] as const){
+      shop.setFirst({lane,col:7})
+      for(const aim of [0,1,2] as const){
+        const forecast=shop.compare(shop.opening,'opening',aim)
+        run.deploy(shop)
+        const b=run.battle
+        b.locked=run.first
+        b.tick({aim:1})
+        b.tick({aim,combo:true})
+        while(!b.lastCombo&&b.frame<60)b.tick({aim})
+        expect(forecast.current).toMatchObject({damage:b.stats.damage,kills:b.stats.kills})
+        expect(forecast.current.stun).toEqual(b.enemies.reduce((n,e)=>n+(e.stun?e.stun+1:0),0)/60)
+        expect(run.rebuild().compare(shop.opening,'opening',aim).baseline).toEqual(forecast.current)
+      }
+    }
+    expect(shop.wall).toEqual(original)
+  }
+})

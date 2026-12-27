@@ -1,4 +1,5 @@
 import {roads,type Road} from '../core/types'
+import {stages} from './stages'
 import {Battle,type Perk,type Spawn} from './battle'
 import type {Stack, Wall} from './wall'
 
@@ -113,26 +114,36 @@ export class Workshop {
     const last=row.length-1
     if(!baseline)[row[col],row[last]]=[row[last],row[col]]
     const game=new Battle(wall,targets(formation,aim),5,0,this.perks)
-    game.locked=from
-    game.tick({aim,combo:true})
+    fireTrial(game,from,formation,aim)
     return game
   }
   compare(slot:Slot,formation:Formation,aim:Road){
-    const measure=(baseline:boolean)=>{
-      const game=this.trial(slot,formation,aim,baseline)
-      // Stop immediately after the real impact. A surviving target has
-      // already used the first tick of its stun during that frame's march.
-      while(!game.lastCombo&&game.frame<108&&game.result==='playing')game.tick({aim})
-      const frames=game.enemies.reduce((n,e)=>n+(e.stun?e.stun+1:0),0)
-      return {damage:game.stats.damage,kills:game.stats.kills,stun:frames/60}
-    }
-    return {current:measure(false),baseline:measure(true)}
+    return {current:this.measure(this.wall[slot.lane][slot.col],formation,aim),
+      baseline:this.measure(this.original[this.originalFirst].at(-1)!,formation,aim)}
+  }
+  // Only the fired stack, perks and enemy formation affect the first impact.
+  // A small scratch wall avoids cloning 96 bricks for every preset preview.
+  measure(stack:Stack,formation:Formation,aim:Road){
+    const game=new Battle([[],[[...stack]],[]],targets(formation,aim),5,0,this.perks)
+    fireTrial(game,1,formation,aim)
+    while(!game.lastCombo&&game.frame<108&&game.result==='playing')game.tick({aim})
+    // Survivors have already spent one tick of control during march.
+    const frames=game.enemies.reduce((n,e)=>n+(e.stun?e.stun+1:0),0)
+    return {damage:game.stats.damage,kills:game.stats.kills,stun:frames/60}
   }
 }
 
-export const formations={group:'常规群怪',guards:'重甲纵队',rams:'攻城锤突击',king:'铁冠王单体'}
+function fireTrial(game:Battle,from:Road,formation:Formation,aim:Road){
+  game.locked=from
+  if(formation==='opening')game.tick({aim}) // same ready frame as the real battle
+  game.tick({aim,combo:true})
+}
+
+export const formations={opening:'实战开场',group:'常规群怪',guards:'重甲纵队',rams:'攻城锤突击',king:'铁冠王单体'}
 export type Formation=keyof typeof formations
 function targets(formation:Formation,aim:Road):Spawn[]{
+  // Daily and campaign share the entire first wave.
+  if(formation==='opening')return stages[3].filter(s=>s.time===0)
   if(formation==='king')return [{lane:aim,time:0,progress:.45,kind:'king',offset:0}]
   if(formation==='rams')return roads.map(lane=>({lane,time:0,progress:.58,kind:'ram',offset:0}))
   return roads.flatMap(lane=>[.68,.53,.36,.17].map((progress,i):Spawn=>({

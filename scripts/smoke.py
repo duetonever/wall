@@ -77,8 +77,12 @@ with sync_playwright() as pl:
         assert p.locator("#modal").inner_text() == settled
         click(['[data-prize="shards"]', '[data-prize="repair"]', '[data-do="work"]'][i])
     sample = p.locator('[data-action="sample0"]')
+    assert "开战即抽底" in p.locator(".forecast").inner_text()
+    forecast = sample.locator("em").inner_text()
+    assert "击破" in forecast
     sample.focus()
     p.keyboard.press("Enter")
+    assert forecast in p.locator(".forecast").inner_text()
     assert sample.evaluate("(el) => el === document.activeElement")
     click('[data-slot="0,0"]')
     click('[data-action="lock"]')
@@ -105,6 +109,7 @@ with sync_playwright() as pl:
     assert "穿甲连爆" in p.locator(".recipeTitle").inner_text()
     p.locator('select[name="formation"]').select_option("king")
     p.locator('select[name="aim"]').select_option("2")
+    assert "铁冠王单体 · 右路" in p.locator(".forecast").inner_text()
     click('[data-action="trial"]')
     for i in range(13):
         p.clock.fast_forward(150)
@@ -113,6 +118,17 @@ with sync_playwright() as pl:
     assert "右路" in p.locator("#mission").inner_text()
     p.keyboard.press("Escape")
     click('[data-action="deploy"]')
+    # Verify the ready-screen shortcut against the workshop calculation,
+    # then retry to preserve the existing full-campaign comparison.
+    click("[data-opening]")
+    for _ in range(4):
+        p.clock.fast_forward(150)
+    report = p.locator("#volley").inner_text()
+    damage, kills = [part.split()[0] for part in forecast.split(" · ")]
+    assert f"击破 {kills} · {damage} 伤害" in report, (forecast, report)
+    assert p.locator("#count").inner_text() == "80"
+    p.keyboard.press("KeyP")
+    click('[data-do="retry"]')
     stage(3)
     print("finish", p.locator("#modal").inner_text(), errors)
     assert "四战全胜" in p.locator("#modal").inner_text()
