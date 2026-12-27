@@ -359,3 +359,7 @@ body.play .reports{display:flex}
 .recipePane .pair [data-borrow] small{width:100%;font-size:11px}
 .recipePane h4{margin-top:11px;padding-top:10px}
 .recipePane p{margin-top:10px;font-size:13px;line-height:1.5}
+.summary details{font-size:14px;margin-top:9px}
+.summary summary{font-weight:700;color:var(--pine)}
+.summary .export,.export button{font-size:12px}
+.export button{border:0;background:none;text-decoration:underline;box-shadow:none;padding:6px;color:var(--pine)}

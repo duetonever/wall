@@ -4,7 +4,8 @@ to an installed Chromium executable or use playwright install chromium.
 The test uses an isolated profile and advances only the browser clock.
 """
 import os
-from playwright.sync_api import sync_playwright,expect
+from playwright.sync_api import sync_playwright
+import json
 from pathlib import Path
 import datetime
 with sync_playwright() as pl:
@@ -52,13 +53,35 @@ with sync_playwright() as pl:
  click('[data-do="resume"]')
  assert '穿甲连爆' in p.locator('.recipeTitle').inner_text()
  assert p.locator('.protected').count()==2
+ click('[data-action="copy"]')
+ assert p.locator('.collectionBook input').input_value()=='W1-重火火弹'
+ p.locator('.collectionBook input').fill('W1-火重火弹')
+ click('[data-action="import"]')
+ click('[data-action="paste"]')
+ assert '跳跃震爆' in p.locator('.recipeTitle').inner_text()
+ p.keyboard.press('Control+z')
+ assert '穿甲连爆' in p.locator('.recipeTitle').inner_text()
+ p.locator('select[name="formation"]').select_option('king')
+ p.locator('select[name="aim"]').select_option('2')
  click('[data-action="trial"]')
  for i in range(13):p.clock.fast_forward(150)
  print('trial',p.locator('#mission').inner_text(),errors)
+ assert '铁冠王单体' in p.locator('#mission').inner_text()
+ assert '右路' in p.locator('#mission').inner_text()
  p.keyboard.press('Escape')
  click('[data-action="deploy"]')
  stage(3)
  print('finish',p.locator('#modal').inner_text(),errors)
  assert '四战全胜' in p.locator('#modal').inner_text()
+ for command in ('export','card'):
+  with p.expect_download() as download:
+   click(f'[data-do="{command}"]')
+  data=download.value.path().read_bytes()
+  if command=='card':
+   assert data.startswith(b'\x89PNG')
+  else:
+   payload=json.loads(data)
+   assert payload['stage']==4 and payload['result']=='won' and len(payload['rounds'])==4
+   assert payload['edits']>=4 and payload['lastRound']['combos']
  assert not errors
  b.close()

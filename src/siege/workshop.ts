@@ -8,6 +8,7 @@ type Blueprint={wall:Wall;first:Road;locks:string[]}
 export class Workshop {
   wall:Wall
   history:Blueprint[]=[]
+  edits=0
   first:Road=1
   locks:string[]=[]
   get opening(){return {lane:this.first,col:this.wall[this.first].length-1}}
@@ -28,6 +29,7 @@ export class Workshop {
     this.wall=structuredClone(original)
   }
   private commit(wall:Wall){
+    this.edits++
     this.history.push({wall:this.wall,first:this.first,locks:this.locks})
     if(this.history.length>100)this.history.shift()
     this.wall=wall
@@ -35,7 +37,7 @@ export class Workshop {
   reset(){this.commit(structuredClone(this.original))}
   undo(){
     const prev=this.history.pop()
-    if(prev)Object.assign(this,prev)
+    if(prev){this.edits++;Object.assign(this,prev)}
   }
   swap(a:Slot,b:Slot){
     const copy=structuredClone(this.wall)
@@ -119,6 +121,6 @@ function targets(formation:Formation,aim:Road):Spawn[]{
   if(formation==='king')return [{lane:aim,time:0,progress:.45,kind:'king',offset:0}]
   if(formation==='rams')return roads.map(lane=>({lane,time:0,progress:.58,kind:'ram',offset:0}))
   return roads.flatMap(lane=>[.68,.53,.36,.17].map((progress,i):Spawn=>({
-    lane,time:0,progress,kind:formation==='guards'||i===2?'guard':'skull',offset:i%2?-.82:.82
+    lane,time:0,progress,shield:formation==='guards'&&lane===aim&&i<3,kind:formation==='guards'||i===2?'guard':'skull',offset:i%2?-.82:.82
   })))
 }

@@ -104,3 +104,27 @@ test('战斗中不能重复领取奖励，重试与再重组不会重复结算�
   expect(run.history).toHaveLength(3)
   expect(run.rewards).toEqual(['spring','salvage'])
 })
+
+import {score,summary} from '../src/siege/report'
+
+test('同一奖励路线，连投可守住，重组后抽底可获 S。摘要仅含战斗信息',()=>{
+  for(const strategy of [false,true]){
+    const run=new Campaign(45)
+    follow(run.battle,strategy)
+    run.choose('shards')
+    follow(run.battle,strategy)
+    run.choose('double')
+    follow(run.battle,strategy)
+    const shop=run.rebuild()
+    if(strategy)shop.arrange(shop.opening,['bomb','heavy','bomb','spring'])
+    run.deploy(shop)
+    follow(run.battle,strategy)
+    expect(run.cleared).toBe(true)
+    expect(score(run.battle).grade).toBe(strategy?'S':'B')
+    const data=summary(run)
+    expect(data.rounds).toHaveLength(4)
+    expect(data.edits).toBe(strategy?1:0)
+    expect(data.lastRound.combos).toHaveLength(run.battle.stats.combos)
+    expect(data).not.toHaveProperty('seed')
+  }
+})

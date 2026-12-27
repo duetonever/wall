@@ -1,16 +1,16 @@
 import {roads,type Road} from '../core/types'
 import {restock,size,supply,take,type Load,type Wall,type Block} from './wall'
-import {recipe} from './recipe'
+import {recipe,encode} from './recipe'
 
 export type Kind='skull'|'guard'|'runner'|'ram'|'king'
 export interface Position {lane:Road; progress:number; offset:number}
-export interface Spawn extends Position {time:number; kind:Kind}
+export interface Spawn extends Position {time:number; kind:Kind;shield?:boolean}
 export interface Enemy extends Spawn {id:number; hp:number; stun:number; blink:number}
 export interface Input {aim:Road; depth?:number; offset?:number; fire?:boolean; combo?:boolean}
 export type Perk='shards'|'double'|'salvage'
 export interface Flight {load:Load; target:Enemy; start:number; duration:number; combo:boolean; sling?:boolean; echo?:boolean}
 export interface Effect {
-  kind:'burst'|'hit'|'blast'|'jump'|'chip'|'pierce'|'stun'|'push'|'crash'|'breach'
+  kind:'burst'|'hit'|'blast'|'jump'|'chip'|'pierce'|'stun'|'push'|'crash'|'breach'|'block'
   at:Position; from?:Position; frame:number; damage?:number; fatal?:boolean
 }
 export const health={skull:1,runner:1,guard:2,ram:4,king:26}
@@ -26,6 +26,9 @@ export class Battle {
   effects:Effect[]=[]
   stats={throws:0,kills:0,combos:0,explosions:0,damage:0,lost:0,breaches:0,sling:0,echoes:0,recovered:0}
   lastCombo?:{name:string;kills:number;damage:number}
+  bestCombo=0
+  volleys:string[]=[]
+  breachLane?:Road
   nextCombo=0
   locked?:Road
   result:'playing'|'lost'|'won'='playing'
@@ -62,6 +65,7 @@ export class Battle {
     if(combo){
       this.nextCombo=this.frame+4*hz
       this.stats.combos++
+      this.volleys.push(encode(load.bricks))
     }else{
       this.feeding=this.wall[from][load.stack].length?from:undefined
       this.nextFire=this.frame+24
@@ -82,6 +86,7 @@ export class Battle {
   private hit(e:Enemy,damage:number,delay=0){
     if(e.hp<=0)return
     this.stats.damage+=Math.min(e.hp,damage)
+    e.shield=false
     e.hp-=damage
     e.blink=8
     this.effects.push({kind:'hit',at:{...e},frame:this.frame+delay,damage,fatal:e.hp<=0})
@@ -123,6 +128,11 @@ export class Battle {
     const target=f.target.hp>0?f.target:this.target(f.target.lane,f.target.progress)
     if(!target){this.visual('burst',f.target);return}
     const {base,extra}=recipe(f.load.bricks)
+    if(target.shield&&!f.combo&&base!=='heavy'&&base!=='bomb'){
+      target.shield=false
+      this.visual('block',target)
+      return
+    }
     const hits=this.strike(base,target,extra.heavy,0)
     for(let i=0;i<extra.bomb;i++)this.blast(hits[i%hits.length],1,(i+1)*4)
     let at=target
@@ -157,6 +167,7 @@ export class Battle {
       }else{
         this.gate--
         this.stats.breaches++
+        this.breachLane=e.lane
         this.visual('breach',e)
         if(!this.gate){this.result='lost';return}
       }
@@ -184,6 +195,7 @@ export class Battle {
         kills:this.stats.kills-kills,
         damage:this.stats.damage-damage
       }
+      if(f.combo)this.bestCombo=Math.max(this.bestCombo,this.stats.kills-kills)
     }
     this.flights=this.flights.filter(f=>this.frame<f.start+f.duration)
     const combo=!!input.combo && this.frame>=this.nextCombo

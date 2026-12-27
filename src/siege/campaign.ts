@@ -11,6 +11,7 @@ interface Checkpoint {wall:Wall; gate:number; reserve:number; perks:Perk[]}
 // (special brick awards and workshop moves) carry over across chapters.
 export class Campaign {
   stage=0
+  edits=0
   first:Road=1
   locks:string[]=[]
   history:Battle['stats'][]=[]
@@ -30,8 +31,8 @@ export class Campaign {
   // Serialize stable starting conditions, never live enemies, animations or input.
   snapshot(shop?:Workshop){
     const {stage,seed,rewards,history,checkpoint,first,locks}=this
-    const draft=shop&&{wall:shop.wall,first:shop.first,locks:shop.locks}
-    return JSON.stringify({version:1,stage,seed,rewards,history,checkpoint,first,locks,draft})
+    const draft=shop&&{edits:shop.edits,wall:shop.wall,first:shop.first,locks:shop.locks}
+    return JSON.stringify({version:1,edits:this.edits,stage,seed,rewards,history,checkpoint,first,locks,draft})
   }
 
   static resume(raw:string){
@@ -75,6 +76,8 @@ export class Campaign {
     if(!stage)valid(JSON.stringify(checkpoint.wall)===JSON.stringify(expected)&&checkpoint.gate===5&&checkpoint.reserve===0)
     if(stage===3)valid(checkpoint.reserve===0)
     else valid(count(checkpoint.wall)+checkpoint.reserve<=72+stage*60)
+    valid(int(data.edits??0,1000000))
+    run.edits=data.edits??0
     run.stage=stage
     run.rewards=rewards
     run.history=history
@@ -87,6 +90,8 @@ export class Campaign {
       valid(stage===3)
       checkWall(draft.wall,draft.first,draft.locks)
       shop=run.rebuild()
+      valid(int(draft.edits??0,1000000))
+      shop.edits=draft.edits??0
       shop.wall=draft.wall
       shop.first=draft.first
       shop.locks=draft.locks
@@ -122,6 +127,7 @@ export class Campaign {
   rebuild(){
     if(this.stage===3){
       const shop=new Workshop(structuredClone(this.checkpoint.wall),[...this.checkpoint.perks])
+      shop.edits=this.edits
       shop.first=this.first
       shop.locks=[...this.locks]
       return shop
@@ -137,6 +143,7 @@ export class Campaign {
     }else if(this.stage===3){
       this.checkpoint.wall=structuredClone(shop.wall)
     }else throw Error('尚未进入重组阶段')
+    this.edits=shop.edits
     this.first=shop.first
     this.locks=[...shop.locks]
     this.retry()

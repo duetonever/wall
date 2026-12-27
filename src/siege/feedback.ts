@@ -35,7 +35,9 @@ export class Feedback {
     const pos=project(f.at),x=pos.x*w,y=pos.y*h
     const a=Math.min(1,age/23)
     c.globalAlpha=1-a
-    if(f.kind==='blast'){
+    if(f.kind==='block'){
+      this.label(x,y-30-age,'格挡',gold,18)
+    }else if(f.kind==='blast'){
       const r=95*Math.sqrt(a)
       this.circle(x,y,r,'#ffad3170',0,.78)
       this.circle(x,y,r+3,red,5,.78)
@@ -86,6 +88,7 @@ export class Feedback {
         c.fillStyle=e.stun?'#70ffea':'#ff6743'
         for(let i=0;i<e.hp;i++)c.fillRect(left+1+i*12,y-5,10,6)
       }
+      if(e.shield)this.label(x,y-12,'盾','#8ce8ff',18)
       if(e.kind==='ram'&&e.progress>.75&&!e.stun){
         const pos=project(e)
         this.circle(pos.x*w,pos.y*h,limited.matches?49:49+Math.sin(b.frame/5)*4,'#ff391a99',6)

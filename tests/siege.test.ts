@@ -251,3 +251,16 @@ test('图鉴去重上层排列，配方码保留顺序，只接受已知版本�
   }
   expect(description(['heavy','heavy','heavy','spring'])).toContain('首个目标震晕 1.6 秒')
 })
+
+test('盾墙挡一次普通投石，可由重砖或组合直接击破',()=>{
+  const target:Spawn={...dummies[0],kind:'guard',shield:true}
+  for(const kind of ['stone','heavy'] as const){
+    const b=new Battle([[],[[kind,'stone',kind]],[]],[target])
+    for(let i=0;i<20;i++)b.tick({aim:1,fire:true})
+    expect(b.stats.damage).toBe(kind==='stone'?0:2)
+    if(kind==='stone')expect(b.enemies[0].shield).toBe(false)
+  }
+  const b=new Battle([[],[['stone','stone']],[]],[target])
+  for(let i=0;i<25;i++)b.tick({aim:1,combo:true})
+  expect(b.stats.damage).toBe(2)
+})

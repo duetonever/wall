@@ -10,6 +10,7 @@ import {recipe,blockNames} from './recipe'
 import {hz,health,type Input} from './battle'
 import {Feedback,type Cursor} from './feedback'
 import {resumePanel,closePanel,endPanel,helpPanel,confirmPanel,credits,pausePanel} from './panels'
+import {exportCard,exportSummary} from './report'
 import {SaveSlot} from './storage'
 import {formations} from './workshop'
 import {Bench} from './bench'
@@ -117,7 +118,7 @@ function start(){
   sound.unlock()
   sound.play('pick')
   if(run.stage===0)notify(touchMode()?'拖动连投 · 点抽底打出组合':'按住左键连投 · 右键抽底',1800)
-  else if(run.stage===3)notify('瞄准中路，试试刚砌好的组合！',1750)
+  else if(run.stage===3)notify('重砖、火药或组合炮可直接破盾',2200)
   refresh()
 }
 function openBench(){
@@ -334,6 +335,8 @@ panel.onclick=e=>{
     return
   }
   switch(button.dataset.do){
+    case 'card':exportCard(run);break
+    case 'export':exportSummary(run);break
     case 'back':panelBack();break
     case 'menu':pausePanel(run);break
     case 'help':fromPause=fromPause||panel.classList.contains('summary');helpPanel();break

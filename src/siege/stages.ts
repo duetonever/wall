@@ -35,7 +35,7 @@ export const stages:Spawn[][]=[
     [0,1,'skull',3,.44],[0,0,'ram',1,.19],[0,2,'runner',2,.22],
     [3,2,'skull',3],[5,1,'skull',2],
     [8,1,'king'],[8,0,'runner',2],[8,2,'runner',2],
-    [11,0,'skull',3],[14,2,'skull',3],
+    [11,0,'guard',2],[14,2,'skull',3],
     [17,0,'runner',2],[19,2,'runner',2]
   ]),
   wave([
@@ -51,3 +51,8 @@ export const stages:Spawn[][]=[
     [23,1,'skull',3],[24,0,'skull',2]
   ])
 ]
+
+// A small vanguard teaches the shield before the final column arrives.
+for(const stage of stages.slice(2)){
+  for(const enemy of stage.filter(e=>e.kind==='guard').slice(0,3))enemy.shield=true
+}

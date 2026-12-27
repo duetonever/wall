@@ -1,5 +1,6 @@
 import {$,icon,stageNames,trophy,prizes} from './art'
 import type {Campaign} from './campaign'
+import {score} from './report'
 import {count} from './wall'
 import notices from './notices.txt?raw'
 
@@ -16,13 +17,14 @@ export const action=(id:string,title:string,primary=false)=>`<button data-do="${
 const x=action('back',icon('cross'))
 const badge=(s:string)=>`<div class="strap"><span>${s}</span></div>`
 const stats=(kills:number,combos:number,explosions:number)=>`<div class="stats"><strong>击破 <b>${kills}</b></strong><strong>抽底 <b>${combos}</b></strong><strong>爆炸 <b>${explosions}</b></strong></div>`
+const exportLink='<p class="export">'+action('export','导出试玩摘要 JSON')+' 仅保存到本机，不上传</p>'
 export function endPanel(run:Campaign){
   const b=run.battle,s=b.stats
   if(b.result==='lost'){
     showPanel('summary',`${trophy('broken')}${badge('第 '+(run.stage+1)+' 战 · '+stageNames[run.stage])}
     <h2>城门失守</h2><p>空路受击会扣耐久，优先打掉反复冲锋的攻城锤。</p>
     ${stats(s.kills,s.combos,s.explosions)}
-    <div class="dialogButtons">${action('confirm','从头再来')}${run.stage===3?action('work','重新砌墙'):''}${action('retry','重试本场',true)}</div>`)
+    <div class="dialogButtons">${action('confirm','从头再来')}${run.stage===3?action('work','重新砌墙'):''}${action('retry','重试本场',true)}</div>${exportLink}`)
     return
   }
   if(run.choices.length){
@@ -43,13 +45,15 @@ export function endPanel(run:Campaign){
       ${stats(s.kills,s.combos,s.explosions)}<div class="dialogButtons">${action('work','自由重组 '+icon('advance'),true)}</div>`)
     return
   }
+  const rating=score(b)
   const all=run.history.concat(s)
   const sum=(key:keyof typeof s)=>all.reduce((total,entry)=>total+entry[key],0)
-  showPanel('summary',`${trophy('flag')}${badge('四战全胜')}<h2>守住了最后一砖！</h2>
-    <p>城门剩余 ${b.gate} 点耐久，城墙还留着 ${count(b.wall)} 块砖。</p>
+  showPanel('summary',`${badge('四战全胜')}<h2>重甲潮 · ${rating.grade} 级</h2>
+    <p>末战 ${rating.points} 分 · 单炮最高 <b>${b.bestCombo} 击破</b> · ${b.seconds.toFixed(1)} 秒<br>城门耐久 ${b.gate} / 5 · 余砖 ${rating.remaining} 块</p>
+    <details><summary>评分明细</summary><p>组合炮 ${rating.volley} / 40 · 防守 ${rating.defense} / 20 · 余砖 ${rating.efficiency} / 20 · 速度 ${rating.speed} / 20<br>85 分达 S，65 分达 A。试试把最强一炮留给成队的重甲。</p></details>
     ${stats(sum('kills'),sum('combos'),sum('explosions'))}
     <div class="collection">${run.rewards.map(r=>`<span class="seal">${prizes[r].name}</span>`).join('')}</div>
-    <div class="dialogButtons">${action('work','重组再战第四场')}${action('confirm','再来一局',true)}</div>`)
+    <div class="dialogButtons">${action('work','重组再战第四场')}${action('card','保存战绩图')}${action('confirm','再来一局',true)}</div>${exportLink}`)
 }
 
 export function pausePanel(run:Campaign){
@@ -75,7 +79,7 @@ export function helpPanel(){
     </div>
     <div class="reference"><div>砖块</div><div>单投 / 底砖</div><div>上层附加</div>
     ${[['stone','石砖','单体直击','追敌碎片'],['heavy','重砖','贯穿 3 人','震晕'],['bomb','火药','范围爆炸','追加爆炸'],['spring','弹簧','击退','弹到邻路']].map(([type,name,main,extra])=>`<div><span class="sample ${type}"></span>${name}</div><div>${main}</div><div>${extra}</div>`).join('')}</div>
-    <div class="lessons"><p><b>保住城门</b>　骷髅撞掉一砖，攻城锤反复撞掉整垛。空路再受击会扣耐久。全墙打空后，按住左键用投石索。</p>
+    <div class="lessons"><p><b>保住城门</b>　蓝色盾标可挡一次普通石砖或弹簧，重砖、火药与组合炮直接破盾。骷髅撞掉一砖，攻城锤反复撞掉整垛。空路再受击会扣耐久。全墙打空后，按住左键用投石索。</p>
     <p><b>连战四场</b>　前两战后补 40 砖、选一件奖励。备用砖在整垛耗尽时自动补入，章末清空。第三战后自由砌墙，第四战检验你的组合。</p></div>
     <div class="row"><button data-do="notices">制作与许可</button>${action('back','明白了',true)}</div>`)
   panel.querySelector('button')!.setAttribute('aria-label','关闭玩法')
