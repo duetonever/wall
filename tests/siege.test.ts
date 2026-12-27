@@ -210,3 +210,13 @@ test('多列城墙优先从内垛借材，不抽走首发或锁定垛，预览�
   shop.undo()
   expect(shop.first).toBe(1)
 })
+
+test('敌潮进度区分未入场、场上、击破和撞墙离场的敌人',()=>{
+  const b=new Battle(startingWall(),[{...dummies[0],progress:1},{...dummies[1],time:1}])
+  b.tick({aim:1})
+  expect([b.arrived,b.remaining,b.stats.kills]).toEqual([1,1,0])
+  while(b.frame<=60)b.tick({aim:1,fire:true})
+  expect([b.arrived,b.remaining]).toEqual([2,1])
+  for(let i=0;i<30;i++)b.tick({aim:1})
+  expect([b.arrived,b.remaining,b.stats.kills]).toEqual([2,0,1])
+})

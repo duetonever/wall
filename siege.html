@@ -46,17 +46,17 @@
     <div class="hud">
       <div class="integrity"><span>城门</span><div id="hp"></div></div>
       <div class="ammo"><svg><use href="#bricks"/></svg><span>余砖</span><b id="count">72</b><small id="reserve"></small></div>
-      <div class="meter"><div id="status">准备迎战</div><div class="track"><i id="percent"></i></div></div>
+      <div class="meter"><div id="status">准备迎战</div><div class="tracks"><div class="track"><i id="percent"></i></div><div class="track"><i id="resolved"></i></div></div><div id="remaining"></div></div>
       <div class="kills"><svg><use href="#kill"/></svg><span>击破</span><b id="kills">0</b></div>
     </div>
     <div id="field">
       <canvas id="world" aria-label="三路城堡与来敌"></canvas>
       <canvas id="marks" aria-label="按住左键瞄准连投，右键抽底，空格向瞄准路投出组合"></canvas>
       <div id="lanes"></div>
-      <div id="alert" role="status"></div>
       <div id="boss" hidden><svg><use href="#crown"/></svg><b>铁冠王</b><div class="track"><i></i></div><strong></strong></div>
       <div id="boot"><svg><use href="#keep"/></svg><span>正在砌墙…</span></div>
     </div>
+    <div class="reports"><div id="alert" role="status"></div><div id="volley" role="status"></div></div>
     <div id="desk">
       <div id="mission"></div>
       <div id="loadout"></div>

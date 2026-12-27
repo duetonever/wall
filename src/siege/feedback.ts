@@ -1,3 +1,5 @@
+import {end} from './wall'
+import {blastRange} from './battle'
 import {project} from './board'
 import type {Battle,Effect,Input} from './battle'
 
@@ -84,6 +86,12 @@ export class Feedback {
         c.fillStyle=e.stun?'#70ffea':'#ff6743'
         for(let i=0;i<e.hp;i++)c.fillRect(left+1+i*12,y-5,10,6)
       }
+      if(e.kind==='ram'&&e.progress>.75&&!e.stun){
+        const pos=project(e)
+        this.circle(pos.x*w,pos.y*h,limited.matches?49:49+Math.sin(b.frame/5)*4,'#ff391a99',6)
+        this.label(x,y-9,'即将撞墙',red,18)
+        continue
+      }
       if(e.stun)this.label(x,y-11,'✦',gold,18)
       else if(e.progress>.8)this.label(x,y-9,'!',red,23)
     }
@@ -102,6 +110,15 @@ export class Feedback {
       if(target){
         const p=project(target)
         const tx=p.x*w,ty=p.y*h
+        const line=b.wall[b.source(true)]
+        if(!b.cooldown&&line[end(line,true)]?.[0]==='bomb'){
+          const center=project({...target,offset:0})
+          const ry=(project({...target,progress:target.progress+blastRange}).y-center.y)*h
+          c.save()
+          c.setLineDash([10,7])
+          this.circle(center.x*w,ty,108,'#ffdc67',4,ry/108)
+          c.restore()
+        }
         const radius=target.kind==='king'?58:target.kind==='ram'?46:31
         c.save()
         c.translate(tx,ty)

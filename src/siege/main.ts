@@ -53,6 +53,7 @@ let fromPause=false
 let alertUntil=0
 let hadBoss=false
 const heard=new WeakSet<object>()
+const warned=new WeakSet<object>()
 let lastAuto=0
 const esc=()=>{held=press=combo=false;pointer=-1;cursor=undefined}
 const live=()=>mode==='playing'||mode==='trial'
@@ -85,6 +86,7 @@ function setMode(next:Mode){
   document.body.classList.toggle('play',mode==='playing')
   $('workshop').hidden=mode!=='workshop'
   $('alert').textContent=''
+  $('volley').textContent=''
   if(panel.open)closePanel()
   const stage=mode==='workshop'||mode==='trial'?3:run.stage
   $('steps').innerHTML=stageNames.map((v,i)=>`<div class="step ${i===stage?'current':i<stage?'done':''}"><i>${i<stage?icon('check'):i===2?icon('crown'):i+1}</i>${v}</div>`).join('')
@@ -174,10 +176,12 @@ function refresh(){
   $('count').textContent=String(preview&&bench?count(bench.shop.wall):ammo)
   $('reserve').textContent=b.reserve?'备用 +'+b.reserve:''
   $('kills').textContent=String(s.kills)
-  const duration=b.schedule.at(-1)!.time
-  const progress=b.result==='won'?100:Math.min(96,Math.round(b.seconds*95/(duration+3)))
-  $('status').textContent=preview?'无损试射':mode==='ready'?'准备迎战':mode==='result'?(b.result==='won'?'战斗胜利':'城门失守'):b.seconds<duration?'敌潮 '+progress+'%':'最后一波'
-  $('percent').style.width=(preview?100:mode==='ready'?0:progress)+'%'
+  const total=b.schedule.length
+  const progress=Math.floor(100*b.arrived/total)
+  $('status').textContent=preview?'无损试射':mode==='ready'?'准备迎战':mode==='result'?(b.result==='won'?'战斗胜利':'城门失守'):'入场 '+progress+'%'
+  $('remaining').textContent='剩余 '+b.remaining+' / '+total
+  $('percent').style.width=progress+'%'
+  $('resolved').style.width=100*(total-b.remaining)/total+'%'
   for(const lane of roads){
     const el=$('lanes').children[lane] as HTMLButtonElement
     const n=size(b.wall[lane])
@@ -383,16 +387,30 @@ function tick(){
   }
   const beforeFire=b.stats.throws+b.stats.sling,beforeCombo=b.stats.combos
   const prior=b.lastCombo
+  const {echoes,recovered}=b.stats
+  const cooling=b.cooldown>0
   b.tick({...lastAim,fire:held||press,combo})
   press=combo=false
+  if(cooling&&!b.cooldown)sound.play('ready')
+  if(b.stats.echoes>echoes)sound.play('echo')
+  if(b.stats.recovered>recovered)sound.play('recover')
+  for(const enemy of b.enemies){
+    if(enemy.kind!=='ram')continue
+    if(enemy.progress<=.75){warned.delete(enemy);continue}
+    if(!warned.has(enemy)){
+      warned.add(enemy)
+      notify(laneNames[enemy.lane]+'攻城锤逼近！',1150)
+      sound.play('warning')
+    }
+  }
   if(b.lastCombo && b.lastCombo!==prior){
     const {name,kills,damage}=b.lastCombo
-    notify(name+(damage?'  ·  击破 '+kills+'  ·  '+damage+' 伤害':'  ·  目标已清空'),1280)
+    $('volley').textContent=name+(damage?' · 击破 '+kills+' · '+damage+' 伤害':' · 目标已清空')
   }
   if(b.stats.combos!==beforeCombo){
     sound.play('break')
     const shot=b.flights.find(f=>f.combo)
-    if(shot)notify(recipe(shot.load.bricks).name+'！',830)
+    if(shot)$('volley').textContent=recipe(shot.load.bricks).name+' · 发射'
     if(pendingFirst!==undefined){pendingFirst=undefined;b.locked=undefined}
   }
   if(b.stats.throws+b.stats.sling>beforeFire)sound.play('throw')
@@ -429,6 +447,8 @@ function draw(t:number){
   for(const effect of b.effects){
     if(effect.frame>b.frame||heard.has(effect))continue
     heard.add(effect)
+    if(effect.kind==='jump'||effect.kind==='push')sound.play('bounce')
+    if(effect.kind==='pierce'&&t-lastAuto>65){sound.play('heavy');lastAuto=t}
     if(effect.kind==='crash'||effect.kind==='breach'){shake=3;sound.play('break')}
     if(effect.kind==='blast'){shake=2;sound.play('blast')}
     if(effect.kind==='hit'&&t-lastAuto>68){lastAuto=t;sound.play('hit')}
@@ -443,6 +463,7 @@ function draw(t:number){
   feedback.draw(b,cursor)
 }
 async function init(){
+  sound.prepare()
   await board.init()
   ready()
   draw(now())

@@ -16,6 +16,7 @@ export interface Effect {
 export const health={skull:1,runner:1,guard:2,ram:4,king:26}
 const approach={skull:8,guard:9,runner:5,ram:10,king:21}
 export const hz=60
+export const blastRange=.225
 
 // All game time is in integer ticks, even when an animation skips a frame.
 export class Battle {
@@ -32,6 +33,8 @@ export class Battle {
   private nextFire=0
   private feeding?:Road
   constructor(public wall:Wall,readonly schedule:Spawn[],public gate=5,public reserve=0,readonly perks:Perk[]=[]){}
+  get arrived(){return this.cursor}
+  get remaining(){return this.schedule.length-this.cursor+this.enemies.length}
   get seconds(){return this.frame/hz}
   source(combo=false):Road{
     if(this.locked!==undefined && size(this.wall[this.locked]))return this.locked
@@ -95,12 +98,12 @@ export class Battle {
     this.visual('blast',at,undefined,delay)
     this.stats.explosions++
     for(const e of [...this.enemies])
-      if(e.lane===at.lane && Math.abs(e.progress-at.progress)<.225)this.hit(e,damage,delay)
+      if(e.lane===at.lane && Math.abs(e.progress-at.progress)<blastRange)this.hit(e,damage,delay)
   }
   private strike(base:Block,target:Enemy,stun:number,delay:number){
     const line=this.enemies.filter(e=>e.lane===target.lane)
     line.sort((a,b)=>a===target?-1:b===target?1:Math.abs(a.progress-target.progress)-Math.abs(b.progress-target.progress))
-    const hits=base==='heavy'?line.slice(0,3):base==='bomb'?line.filter(e=>Math.abs(e.progress-target.progress)<.225):[target]
+    const hits=base==='heavy'?line.slice(0,3):base==='bomb'?line.filter(e=>Math.abs(e.progress-target.progress)<blastRange):[target]
     if(stun)for(const e of base==='bomb'?hits:[target]){
       e.stun=Math.max(e.stun,stun*48)
       this.visual('stun',e,undefined,delay)
