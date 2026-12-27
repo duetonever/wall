@@ -8,7 +8,8 @@ import {count,end,size} from './wall'
 import {recipe,blockNames} from './recipe'
 import {hz,health,type Input} from './battle'
 import {Feedback,type Cursor} from './feedback'
-import {closePanel,endPanel,helpPanel,confirmPanel,credits,pausePanel} from './panels'
+import {resumePanel,closePanel,endPanel,helpPanel,confirmPanel,credits,pausePanel} from './panels'
+import {SaveSlot} from './storage'
 import {Bench} from './bench'
 
 type Mode='loading'|'ready'|'playing'|'result'|'workshop'|'trial'
@@ -30,7 +31,22 @@ let mode:Mode='loading'
 let cursor:Cursor|undefined
 let pointer=-1,held=false,press=false,combo=false
 let lastAim:Input={aim:1,depth:1}
-let openingLane:Road|undefined
+const slot=new SaveSlot()
+let pending:ReturnType<typeof Campaign.resume>|undefined
+function save(){
+  slot.write(run.snapshot(bench?.shop))
+  warning()
+}
+function warning(){
+  $('saveWarning').hidden=!slot.warning
+  $('saveWarning').textContent=slot.warning
+}
+window.addEventListener('beforeunload',event=>{
+  if(live()||mode==='workshop'){
+    event.preventDefault()
+    event.returnValue=true
+  }
+})
 let pendingFirst:Road|undefined
 let last=0,accumulator=0,previousHUD='',lastDraw=0,resultTime=0
 let fromPause=false
@@ -83,7 +99,7 @@ function ready(){
   setMode('ready')
   hadBoss=false
   lastAim={aim:1,depth:1}
-  pendingFirst=run.stage===3?openingLane:undefined
+  pendingFirst=run.stage===3?run.first:undefined
   battle.locked=pendingFirst
   battle.tick({aim:1})
   attack.disabled=false
@@ -92,6 +108,7 @@ function ready(){
 function start(){
   if(mode!=='ready')return
   setMode('playing')
+  save()
   sound.unlock()
   sound.play('pick')
   if(run.stage===0)notify(touchMode()?'拖动连投 · 点抽底打出组合':'按住左键连投 · 右键抽底',1800)
@@ -100,11 +117,9 @@ function start(){
 }
 function openBench(){
   if(!bench){
-    bench=new Bench(run.rebuild(),trial,deploy,()=>sound.play('pick'))
-    if(openingLane!==undefined){
-      bench.shop.first=openingLane
-      bench.focus=bench.shop.opening
-    }
+    const shop=pending?.shop??run.rebuild()
+    if(run.stage===2)run.deploy(shop)
+    bench=new Bench(shop,trial,deploy,()=>sound.play('pick'),save)
   }
   setMode('workshop')
   bench.render()
@@ -113,8 +128,8 @@ function openBench(){
 function deploy(){
   if(!bench)return
   run.deploy(bench.shop)
-  openingLane=bench.shop.first
   bench=undefined
+  save()
   ready()
   scrollTo(0,0)
   sound.play('win')
@@ -272,6 +287,13 @@ attack.onclick=()=>{
 $('mission').onclick=e=>{if(mode==='trial'&&(e.target as HTMLElement).closest('[data-again]'))trial()}
 
 function panelBack(){
+  if(panel.classList.contains('resume'))return
+  if(panel.classList.contains('confirm')){
+    if(pending)resumePanel(pending.run,!!pending.shop)
+    else if(mode==='result')endPanel(run)
+    else pausePanel(run)
+    return
+  }
   if(panel.classList.contains('summary')&&mode==='result'||panel.classList.contains('rewards'))return
   if(fromPause&&panel.classList.contains('help')){pausePanel(run);fromPause=false;return}
   closePanel()
@@ -291,6 +313,7 @@ panel.onclick=e=>{
   const reward=button.dataset.prize as Reward|undefined
   if(reward&&run.choices.includes(reward)){
     run.choose(reward)
+    save()
     ready()
     sound.play('win')
     notify('已选择 · '+prizes[reward].name,2300)
@@ -304,7 +327,20 @@ panel.onclick=e=>{
     case 'confirm':confirmPanel();break
     case 'work':openBench();break
     case 'retry':run.retry();ready();break
-    case 'new':run=new Campaign(run.seed+1);openingLane=undefined;bench=undefined;ready();break
+    case 'resume':
+      if(!pending)return
+      run=pending.run
+      if(pending.shop)openBench()
+      else ready()
+      pending=undefined
+      break
+    case 'new':
+      run=new Campaign((pending?.run.seed??run.seed)+1)
+      pending=undefined
+      bench=undefined
+      save()
+      ready()
+      break
   }
 }
 $('pause').onclick=pause
@@ -411,6 +447,9 @@ async function init(){
   ready()
   draw(now())
   $('boot').hidden=true
+  pending=slot.read()
+  warning()
+  if(pending)resumePanel(pending.run,!!pending.shop)
 }
 init().catch(e=>{
   $('boot').textContent='3D 沙盘加载失败。请用启用硬件加速的 Chrome 或 Edge 打开。'+e.message

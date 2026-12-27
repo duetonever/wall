@@ -22,7 +22,7 @@ export function endPanel(run:Campaign){
     showPanel('summary',`${trophy('broken')}${badge('第 '+(run.stage+1)+' 战 · '+stageNames[run.stage])}
     <h2>城门失守</h2><p>空路受击会扣耐久，优先打掉反复冲锋的攻城锤。</p>
     ${stats(s.kills,s.combos,s.explosions)}
-    <div class="dialogButtons">${action('new','从头再来')}${run.stage===3?action('work','重新砌墙'):''}${action('retry','重试本场',true)}</div>`)
+    <div class="dialogButtons">${action('confirm','从头再来')}${run.stage===3?action('work','重新砌墙'):''}${action('retry','重试本场',true)}</div>`)
     return
   }
   if(run.choices.length){
@@ -49,7 +49,7 @@ export function endPanel(run:Campaign){
     <p>城门剩余 ${b.gate} 点耐久，城墙还留着 ${count(b.wall)} 块砖。</p>
     ${stats(sum('kills'),sum('combos'),sum('explosions'))}
     <div class="collection">${run.rewards.map(r=>`<span class="seal">${prizes[r].name}</span>`).join('')}</div>
-    <div class="dialogButtons">${action('work','重组再战第四场')}${action('new','再来一局',true)}</div>`)
+    <div class="dialogButtons">${action('work','重组再战第四场')}${action('confirm','再来一局',true)}</div>`)
 }
 
 export function pausePanel(run:Campaign){
@@ -58,8 +58,13 @@ export function pausePanel(run:Campaign){
     <p>${lifted||'按住左键连投，右键整垛抽底。'}</p>
     <div class="pauseActions">${action('back','继续游戏',true)}${action('help','查看玩法')}${action('retry','重试本场')}${run.stage===3?action('work','重新砌墙'):''}${action('confirm','从头再来')}</div>`)
 }
+export function resumePanel(run:Campaign,draft:boolean){
+  showPanel('resume',`${badge('本机存档')}<h2>${draft?'继续砌墙？':'继续第 '+(run.stage+1)+' 战？'}</h2>
+    <p>${draft?'恢复上次排列、首发路与锁定垛。':'从本场开战前恢复，保留已选奖励。'}</p>
+    <div class="dialogButtons">${action('resume','继续上次进度',true)}${action('confirm','开新局')}</div>`)
+}
 export function confirmPanel(){
-  showPanel('summary',`<h2>重新开始四场战斗？</h2><p>当前进度和本局奖励会被清空。</p><div class="dialogButtons">${action('menu','取消')}${action('new','重新开始',true)}</div>`)
+  showPanel('confirm',`<h2>重新开始四场战斗？</h2><p>当前进度和本局奖励会被清空。</p><div class="dialogButtons">${action('back','取消')}${action('new','重新开始',true)}</div>`)
 }
 export function helpPanel(){
   showPanel('help',`<div class="row"><h2>城墙就是弹药</h2>${x}</div>

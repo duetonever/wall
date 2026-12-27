@@ -1,5 +1,6 @@
+import {roads,type Road} from '../core/types'
 import {Battle, type Perk} from './battle'
-import {expand, startingWall, supply, upgrade, type Wall} from './wall'
+import {count,expand, startingWall, supply, upgrade, type Wall} from './wall'
 import {Workshop} from './workshop'
 import {stages} from './stages'
 
@@ -10,6 +11,8 @@ interface Checkpoint {wall:Wall; gate:number; reserve:number; perks:Perk[]}
 // (special brick awards and workshop moves) carry over across chapters.
 export class Campaign {
   stage=0
+  first:Road=1
+  locks:string[]=[]
   history:Battle['stats'][]=[]
   rewards:Reward[]=[]
   private blueprint=startingWall()
@@ -23,6 +26,73 @@ export class Campaign {
     return new Battle(structuredClone(wall),stages[this.stage],gate,reserve,[...perks])
   }
   retry(){this.battle=this.restore()}
+
+  // Serialize stable starting conditions, never live enemies, animations or input.
+  snapshot(shop?:Workshop){
+    const {stage,seed,rewards,history,checkpoint,first,locks}=this
+    const draft=shop&&{wall:shop.wall,first:shop.first,locks:shop.locks}
+    return JSON.stringify({version:1,stage,seed,rewards,history,checkpoint,first,locks,draft})
+  }
+
+  static resume(raw:string){
+    if(raw.length>50000)throw Error('存档过大')
+    const data=JSON.parse(raw)
+    if(data.version!==1)throw Error('存档版本不兼容')
+    const {stage,seed,rewards,history,checkpoint,first,locks,draft}=data
+    const valid=(ok:boolean)=>{if(!ok)throw Error('存档格式不正确')}
+    const int=(n:number,max:number)=>Number.isSafeInteger(n)&&n>=0&&n<=max
+    valid(int(stage,3)&&int(seed,Number.MAX_SAFE_INTEGER))
+    const run=new Campaign(seed)
+    valid(Array.isArray(rewards)&&rewards.length===Math.min(stage,2))
+    const perks:Perk[]=[]
+    for(const [i,r] of rewards.entries()){
+      valid((i===0?['spring','shards','repair']:['bomb',seed%2?'double':'salvage','repair']).includes(r))
+      if(r==='spring'||r==='bomb')upgrade(run.blueprint,r,4)
+      else if(r!=='repair')perks.push(r)
+    }
+    valid(Array.isArray(history)&&history.length===stage)
+    for(const entry of history){
+      valid(Object.keys(run.battle.stats).every(key=>int(entry[key],1000000)))
+    }
+    const expected=stage===3?expand(run.blueprint):run.blueprint
+    const inventory=(w:Wall)=>w.flat(2).sort().join(',')
+    function checkWall(w:Wall,opening:Road,keys:string[]){
+      valid(Array.isArray(w)&&w.length===3&&roads.includes(opening))
+      for(const lane of roads){
+        const line=w[lane]
+        valid(Array.isArray(line)&&line.length===expected[lane].length)
+        for(const stack of line){
+          valid(Array.isArray(stack)&&stack.length<=4&&stack.every(k=>['stone','heavy','bomb','spring'].includes(k)))
+        }
+      }
+      if(stage===3)valid(inventory(w)===inventory(expected))
+      valid(Array.isArray(keys)&&keys.length<=w.flat().length&&keys.every(k=>
+        typeof k==='string'&&roads.some(l=>w[l].some((_,i)=>k===l+','+i))))
+    }
+    checkWall(checkpoint.wall,first,locks)
+    valid(int(checkpoint.reserve,200)&&int(checkpoint.gate,5)&&checkpoint.gate>0)
+    valid(JSON.stringify(checkpoint.perks)===JSON.stringify(perks))
+    if(!stage)valid(JSON.stringify(checkpoint.wall)===JSON.stringify(expected)&&checkpoint.gate===5&&checkpoint.reserve===0)
+    if(stage===3)valid(checkpoint.reserve===0)
+    else valid(count(checkpoint.wall)+checkpoint.reserve<=72+stage*60)
+    run.stage=stage
+    run.rewards=rewards
+    run.history=history
+    run.checkpoint=checkpoint
+    run.first=first
+    run.locks=locks
+    run.retry()
+    let shop:Workshop|undefined
+    if(draft!==undefined){
+      valid(stage===3)
+      checkWall(draft.wall,draft.first,draft.locks)
+      shop=run.rebuild()
+      shop.wall=draft.wall
+      shop.first=draft.first
+      shop.locks=draft.locks
+    }
+    return {run,shop}
+  }
 
   get cleared(){return this.stage===3 && this.battle.result==='won'}
   get choices():Reward[]{
@@ -50,7 +120,12 @@ export class Campaign {
   }
 
   rebuild(){
-    if(this.stage===3)return new Workshop(structuredClone(this.checkpoint.wall),[...this.checkpoint.perks])
+    if(this.stage===3){
+      const shop=new Workshop(structuredClone(this.checkpoint.wall),[...this.checkpoint.perks])
+      shop.first=this.first
+      shop.locks=[...this.locks]
+      return shop
+    }
     if(this.stage!==2||this.battle.result!=='won')throw Error('先击退第一章首领')
     return new Workshop(expand(this.blueprint),[...this.battle.perks])
   }
@@ -62,6 +137,8 @@ export class Campaign {
     }else if(this.stage===3){
       this.checkpoint.wall=structuredClone(shop.wall)
     }else throw Error('尚未进入重组阶段')
+    this.first=shop.first
+    this.locks=[...shop.locks]
     this.retry()
   }
 }

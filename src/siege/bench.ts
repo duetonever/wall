@@ -23,7 +23,7 @@ export class Bench {
   private clipboard?:Stack
   private note=instruction
   private drag?:{slot:Slot;x:number;y:number;moved:boolean}
-  constructor(readonly shop:Workshop,private test:()=>void,private fight:()=>void,private tap:()=>void){
+  constructor(readonly shop:Workshop,private test:()=>void,private fight:()=>void,private tap:()=>void,private save:()=>void){
     this.focus=shop.opening
     const root=this.panel
     const highlight=(el:Element|null)=>{
@@ -126,6 +126,7 @@ export class Bench {
     this.render()
   }
   render(){
+    this.save()
     const prev=document.activeElement as HTMLElement|null
     const focusKey=this.panel.contains(prev)?prev?.dataset:undefined
     const {lane,col}=this.focus

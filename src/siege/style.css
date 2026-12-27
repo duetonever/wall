@@ -336,3 +336,4 @@ pre{user-select:text;overflow:auto;max-height:49vh;font-size:12px;white-space:pr
 .pile.borrow{outline:3px dashed var(--red)}
 .recipePane [data-borrow]{flex-wrap:wrap;white-space:normal}
 .recipePane [data-borrow] small{font-size:12px;color:var(--pine)}
+#saveWarning{color:#8e301c;font-weight:bold;margin:8px 0}
