@@ -102,8 +102,8 @@ function openBench(){
   if(!bench){
     bench=new Bench(run.rebuild(),trial,deploy,()=>sound.play('pick'))
     if(openingLane!==undefined){
-      bench.first=openingLane
-      bench.focus={lane:openingLane,col:6}
+      bench.shop.first=openingLane
+      bench.focus=bench.shop.opening
     }
   }
   setMode('workshop')
@@ -113,7 +113,7 @@ function openBench(){
 function deploy(){
   if(!bench)return
   run.deploy(bench.shop)
-  openingLane=bench.first
+  openingLane=bench.shop.first
   bench=undefined
   ready()
   scrollTo(0,0)
@@ -317,6 +317,11 @@ $('sound').onclick=()=>{
   $('sound').innerHTML=icon(sound.enabled?'soundOn':'soundOff')
 }
 window.addEventListener('keydown',e=>{
+  if(mode==='workshop'&&!panel.open&&(e.ctrlKey||e.metaKey)&&e.code==='KeyZ'){
+    e.preventDefault()
+    bench?.undo()
+    return
+  }
   if(panel.open||e.ctrlKey||e.metaKey||e.altKey||mode==='loading')return
   if(e.code==='Escape'||e.code==='KeyP'){
     if(mode==='trial')openBench()

@@ -1,6 +1,6 @@
 import {roads, type Road} from '../core/types'
 import {icon,$,laneNames,mini} from './art'
-import {type Workshop,type Slot} from './workshop'
+import {slotKey,type Workshop,type Slot} from './workshop'
 import {blockNames, icons, recipe} from './recipe'
 import type {Block,Stack} from './wall'
 
@@ -18,14 +18,23 @@ const names=(s:Stack)=>(Object.keys(icons) as Block[]).map(b=>[b,s.filter(k=>k==
 const instruction='点两块砖交换，或拖动垛顶的编号交换整垛。'
 export class Bench {
   private panel=$('workshop')
-  focus:Slot={lane:1,col:6}
-  first:Road=1
+  focus:Slot
   private pending?:Slot
   private clipboard?:Stack
   private note=instruction
   private drag?:{slot:Slot;x:number;y:number;moved:boolean}
   constructor(readonly shop:Workshop,private test:()=>void,private fight:()=>void,private tap:()=>void){
+    this.focus=shop.opening
     const root=this.panel
+    const highlight=(el:Element|null)=>{
+      root.querySelectorAll('.borrow').forEach(n=>n.classList.remove('borrow'))
+      for(const key of el?.closest<HTMLElement>('[data-borrow]')?.dataset.borrow?.split(' ')??[])
+        root.querySelector('[data-slot="'+key+'"]')?.parentElement?.classList.add('borrow')
+    }
+    root.onmouseover=e=>highlight(e.target as Element)
+    root.onmouseleave=()=>highlight(null)
+    root.onkeyup=()=>highlight(document.activeElement)
+    root.onblur=()=>highlight(null)
     root.onpointerdown=e=>{
       if(e.button!==0)return
       const slot=slotOf(e.target as Element)
@@ -85,6 +94,7 @@ export class Bench {
     }
     this.render()
   }
+  undo(){if(this.shop.history.length)this.act('undo')}
   private act(cmd:string){
     this.tap()
     const s=this.focus
@@ -99,33 +109,41 @@ export class Bench {
       this.shop.reset()
       this.note='已还原初始排列。'
     }else if(cmd==='first'){
-      const dest={lane:s.lane,col:6}
-      if(s.col!==6)this.shop.swap(s,dest)
-      this.first=s.lane
-      this.focus=dest
+      this.focus=this.shop.setFirst(s)
       this.note='已把这垛移到最右侧。开战后按右键打出第一炮。'
+    }else if(cmd==='lock'){
+      this.shop.toggleLock(s)
+      this.note=this.shop.protected(s)?'已保护此位置，一键调配不会借用。':'已允许其他垛借材。'
     }else if(cmd==='copy'){
       this.clipboard=stack.slice()
       this.note='配方已复制，点目标垛的编号，再点「套用」。'
     }else if(cmd==='paste'||cmd.startsWith('sample')){
       const plan=cmd==='paste'?this.clipboard!:samples[Number(cmd.slice(-1))]
+      const {borrowed}=this.shop.preview(s,plan)
       const missing=this.shop.arrange(s,plan)
-      this.note=missing.length?'缺少 '+names(missing).filter(([,n])=>n).map(([k,n])=>blockNames[k]+' × '+n).join('、')+'，保留原排列。':'已从其他位置调入材料，不额外消耗砖。'
+      this.note=missing.length?'缺少 '+names(missing).filter(([,n])=>n).map(([k,n])=>blockNames[k]+' × '+n).join('、')+'，首发和锁定垛不借材。':borrowed.length?'已借材：'+borrowed.map(format).join('、'):'已在垛内调整。'
     }
     this.render()
   }
   render(){
+    const prev=document.activeElement as HTMLElement|null
+    const focusKey=this.panel.contains(prev)?prev?.dataset:undefined
     const {lane,col}=this.focus
+    const preview=(cmd:string,label:string,pattern:Stack)=>{
+      const {missing,borrowed}=this.shop.preview(this.focus,pattern)
+      const hint=missing.length?'缺 '+missing.map(k=>icons[k]).join(''):borrowed.length?'借 '+borrowed.map(s=>laneNames[s.lane][0]+(s.col+1)).join('、'):'垛内可配'
+      return `<button data-action="${cmd}" data-borrow="${borrowed.map(slotKey).join(' ')}" ${missing.length?'disabled':''}>${label}<small>${hint}</small></button>`
+    }
     const wall=this.shop.wall
     const stack=wall[lane][col],r=recipe(stack)
     this.panel.innerHTML=`<div class="shopTitle"><div><h2>自由重组</h2><p>下一战 · 重甲潮　中路重甲纵队，两侧快兵突袭。</p></div>
     <div class="inventory">${names(wall.flat(2)).map(([k,n])=>`<span><i class="sample ${k}"></i>${blockNames[k]} <b>${n}</b></span>`).join('')}</div></div>
     <div class="shopBody">
     <div class="rack"><div class="flow"><span>连投从左侧取顶砖 →</span><span>← 抽底从最右垛开始</span></div>
-    ${roads.map(l=>`<div class="wallLine"><strong>${laneNames[l]}${this.first===l?'<small>首发</small>':''}</strong>${wall[l].map((pile,j)=>{
+    ${roads.map(l=>`<div class="wallLine"><strong>${laneNames[l]}${this.shop.first===l?'<small>首发</small>':''}</strong>${wall[l].map((pile,j)=>{
       const s={lane:l,col:j}
-      return `<div class="pile ${l===lane&&col===j?'focus':''} ${same(this.pending,s)?'selected':''}">
-      <button class="grip" data-slot="${id(s)}" aria-label="${format(s)}，交换整垛">${j+1}</button>
+      return `<div class="pile ${this.shop.protected(s)?'protected':''} ${l===lane&&col===j?'focus':''} ${same(this.pending,s)?'selected':''}">
+      <button class="grip" data-slot="${id(s)}" aria-label="${format(s)}，交换整垛">${this.shop.protected(s)?'◆':''}${j+1}</button>
       ${[3,2,1,0].map(k=>{
         const cell={...s,row:k}
         return `<button class="block ${pile[k]} ${same(this.pending,cell)?'selected':''}" data-slot="${id(cell)}" aria-label="${format(s)}第 ${k+1} 层${blockNames[pile[k]]}">${icons[pile[k]]}</button>`
@@ -133,14 +151,16 @@ export class Bench {
     }).join('')}</div>`).join('')}
     <div class="editbar"><span role="status">${this.note}</span><button data-action="undo" ${this.shop.history.length?'':'disabled'}>${icon('undo')}撤销</button><button data-action="reset">还原</button></div></div>
     <div class="recipePane">
-      <div class="row"><span class="seal">${format(this.focus)}</span><button data-action="first">${lane===this.first&&col===6?'已是首发':'设为首发'}</button></div>
+      <div class="row"><span class="seal">${format(this.focus)}</span><button data-action="lock" aria-pressed="${this.shop.locks.includes(slotKey(this.focus))}">${this.shop.locks.includes(slotKey(this.focus))?'解锁':'锁定'}</button><button data-action="first">${lane===this.shop.first&&col===wall[lane].length-1?'已是首发':'设为首发'}</button></div>
       <div class="recipeTitle">${mini(stack)}<div><h3>${r.name}</h3><small>${r.details.join(' · ')}</small></div></div>
-      <div class="pair"><button data-action="copy">复制配方</button><button data-action="paste" ${this.clipboard?'':'disabled'}>套用</button><button data-action="trial">${icon('aim')}试射</button></div>
-      <h4>一键调配 <small>从现有材料调入</small></h4>
-      <div class="presets">${samples.map((pattern,i)=>`<button data-action="sample${i}">${recipe(pattern).name}<span>${pattern.map(k=>`<i class="sample ${k}"></i>`).join('')}</span></button>`).join('')}</div>
+      <div class="pair"><button data-action="copy">复制配方</button>${this.clipboard?preview('paste','套用',this.clipboard):'<button data-action="paste" disabled>套用</button>'}<button data-action="trial">${icon('aim')}试射</button></div>
+      <h4>一键调配 <small>◆ 首发与锁定垛不外借</small></h4>
+      <div class="presets">${samples.map((pattern,i)=>preview('sample'+i,recipe(pattern).name,pattern)).join('')}</div>
         <p>底砖决定主效果。上层石砖加碎片、重砖震晕、火药引爆、弹簧跳到邻路。</p>
     </div></div>
-    <div class="deploy"><div><b>第二章 · 84 块砖</b><p>${laneNames[this.first]}第 7 垛首发，抽底后自动取砖。可直接使用当前排列。</p></div>
+    <div class="deploy"><div><b>第二章 · 84 块砖</b><p>${laneNames[this.shop.first]}第 ${wall[this.shop.first].length} 垛首发，抽底后自动取砖。可直接使用当前排列。</p></div>
     <button class="primary" data-action="deploy">出战第四场 ${icon('advance')}</button></div>`
+    const key=focusKey?.slot?'slot':focusKey?.action?'action':undefined
+    if(key)this.panel.querySelector<HTMLElement>('[data-'+key+'="'+focusKey![key]+'"]')?.focus({preventScroll:true})
   }
 }

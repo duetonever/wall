@@ -3,18 +3,40 @@ import {Battle,type Perk,type Spawn} from './battle'
 import type {Stack, Wall} from './wall'
 
 export interface Slot {lane:Road; col:number; row?:number}
+export const slotKey=({lane,col}:Slot)=>lane+','+col
+type Blueprint={wall:Wall;first:Road;locks:string[]}
 export class Workshop {
   wall:Wall
-  history:Wall[]=[]
+  history:Blueprint[]=[]
+  first:Road=1
+  locks:string[]=[]
+  get opening(){return {lane:this.first,col:this.wall[this.first].length-1}}
+  protected(s:Slot){return slotKey(s)===slotKey(this.opening)||this.locks.includes(slotKey(s))}
+  toggleLock(s:Slot){
+    const key=slotKey(s)
+    this.commit(this.wall)
+    this.locks=this.locks.includes(key)?this.locks.filter(k=>k!==key):[...this.locks,key]
+  }
+  setFirst(s:Slot){
+    const dest={lane:s.lane,col:this.wall[s.lane].length-1}
+    if(s.col!==dest.col)this.swap({lane:s.lane,col:s.col},dest)
+    else if(this.first!==s.lane)this.commit(this.wall)
+    this.first=s.lane
+    return dest
+  }
   constructor(readonly original:Wall,readonly perks:Perk[]=[]){
     this.wall=structuredClone(original)
   }
   private commit(wall:Wall){
-    this.history.push(this.wall)
+    this.history.push({wall:this.wall,first:this.first,locks:this.locks})
+    if(this.history.length>100)this.history.shift()
     this.wall=wall
   }
   reset(){this.commit(structuredClone(this.original))}
-  undo(){this.wall=this.history.pop()??this.wall}
+  undo(){
+    const prev=this.history.pop()
+    if(prev)Object.assign(this,prev)
+  }
   swap(a:Slot,b:Slot){
     const copy=structuredClone(this.wall)
     const left=copy[a.lane][a.col],right=copy[b.lane][b.col]
@@ -28,27 +50,43 @@ export class Workshop {
     }else return
     this.commit(copy)
   }
-  /** Move real materials, including from inside the destination column.
-   * If the player lacks any ingredient, discard the entire change. */
-  arrange(dest:Slot,pattern:Stack){
-    const copy=structuredClone(this.wall)
-    const target=copy[dest.lane][dest.col]
-    const missing:Stack=[]
+  // Plan and execute with the same order. Only the selected destination may
+  // intentionally change a protected column. Never commit a partial recipe.
+  preview(dest:Slot,pattern:Stack){
+    const wall=structuredClone(this.wall)
+    const target=wall[dest.lane][dest.col]
     if(pattern.length!==target.length)throw Error('配方高度与城墙不符')
-    for(const [row,kind] of pattern.entries()){
+    const sources=roads.flatMap(lane=>wall[lane].map((stack,col)=>({
+      lane,col,stack,outer:col===wall[lane].length-1
+    }))).filter(s=>s.stack!==target&&!this.protected(s))
+      .sort((a,b)=>Number(a.outer)-Number(b.outer))
+    const borrowed:Slot[]=[]
+    const available=[...target,...sources.flatMap(s=>s.stack)]
+    const missing=pattern.filter(kind=>{
+      const i=available.indexOf(kind)
+      if(i<0)return true
+      available.splice(i,1)
+      return false
+    })
+    if(!missing.length)for(const [row,kind] of pattern.entries()){
       if(target[row]===kind)continue
       let source=target
       let index=target.indexOf(kind,row+1)
       if(index<0){
-        const other=copy.flat().find(stack=>stack!==target && stack.includes(kind))
-        if(!other){missing.push(kind);continue}
-        source=other
-        index=other.indexOf(kind)
+        const other=sources.find(s=>s.stack.includes(kind))!
+        source=other.stack
+        index=source.indexOf(kind)
+        if(!borrowed.some(s=>slotKey(s)===slotKey(other)))
+          borrowed.push({lane:other.lane,col:other.col})
       }
       source[index]=target[row]
       target[row]=kind
     }
-    if(!missing.length)this.commit(copy)
+    return {wall,missing,borrowed}
+  }
+  arrange(dest:Slot,pattern:Stack){
+    const {wall,missing}=this.preview(dest,pattern)
+    if(!missing.length)this.commit(wall)
     return missing
   }
   trial({lane,col}:Slot){

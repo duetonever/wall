@@ -109,7 +109,7 @@ test('重组支持整垛、单砖、配方复制与撤销。库存不变，试�
   expect(workshop.arrange({lane:1,col:6},plan)).toEqual([])
   expect(workshop.wall[1][6]).toEqual(plan)
   expect(workshop.wall.flat(2).sort()).toEqual(inventory)
-  expect(workshop.arrange({lane:0,col:6},['spring','spring','spring','spring'])).toHaveLength(2)
+  expect(workshop.arrange({lane:0,col:6},['spring','spring','spring','spring'])).toHaveLength(3) // 中路首发的弹簧不可外借
   expect(workshop.wall[1][6]).toEqual(plan)
   const trial=workshop.trial({lane:1,col:6})
   expect(trial.flights[0].load.bricks).toEqual(plan)
@@ -183,4 +183,30 @@ test('双投长局清理历史效果，同时保留未来触发的跳弹',()=>{
   }
   expect(b.frame).toBeGreaterThan(1000)
   expect(peak).toBeLessThan(40)
+})
+
+test('多列城墙优先从内垛借材，不抽走首发或锁定垛，预览与提交一致',()=>{
+  const base=expand(startingWall())
+  for(const line of base)line.unshift(['stone','stone','stone','stone'])
+  const shop=new Workshop(base)
+  const left=shop.setFirst({lane:0,col:7})
+  const locked={lane:0,col:6} as const
+  shop.toggleLock(locked)
+  const dest={lane:1,col:7} as const
+  const plan:Stack=['heavy','bomb','bomb','spring']
+  const {borrowed,wall}=shop.preview(dest,plan)
+  expect(left.col).toBe(7)
+  expect(borrowed).toEqual([{lane:1,col:6}])
+  expect(shop.wall).toEqual(base)
+  expect(shop.arrange(dest,plan)).toEqual([])
+  expect(shop.wall).toEqual(wall)
+  expect(shop.wall[0]).toEqual(base[0])
+  expect(shop.arrange(dest,['spring','spring','stone','stone'])).toEqual(['spring'])
+  expect(shop.wall).toEqual(wall)
+  shop.undo()
+  expect(shop.wall).toEqual(base)
+  shop.undo()
+  expect(shop.protected(locked)).toBe(false)
+  shop.undo()
+  expect(shop.first).toBe(1)
 })
