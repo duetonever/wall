@@ -1,7 +1,7 @@
 import {project} from './board'
 import type {Battle,Effect,Input} from './battle'
 
-export type Cursor=Input & {x:number;y:number}
+export type Cursor=Input & {x:number;y:number;fingerY?:number}
 const tau=Math.PI*2
 const limited=matchMedia('(prefers-reduced-motion: reduce)')
 const red='#fb5527',ink='#32272a',gold='#ffdf58',white='#fffde2'
@@ -95,6 +95,10 @@ export class Feedback {
     if(cursor){
       const target=b.target(cursor.aim,cursor.depth,cursor.offset)
       const x=cursor.x*w,y=cursor.y*h
+      if(cursor.fingerY!==undefined){
+        c.beginPath();c.moveTo(x,y);c.lineTo(x,cursor.fingerY*h)
+        c.strokeStyle='#fffbe6ba';c.lineWidth=3;c.stroke()
+      }
       if(target){
         const p=project(target)
         const tx=p.x*w,ty=p.y*h

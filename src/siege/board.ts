@@ -170,7 +170,7 @@ export class SiegeBoard {
       const color=crash?0xa5b3bd:f.kind==='blast'?0xff701d:f.fatal?0xfff7dc:0xd9b367
       const u=age/24
       for(let i=0;i<(big?20:f.fatal?10:4);i++){
-        const phase=i*2.399+j
+        const phase=i*2.399+f.frame
         const spread=u*(1.49+i%4*.48)*(big?1.46:.73)
         const r=(1-u)*(.064+i%4*.035)*(big?1.31:.94)
         const y=p.y+u*(3.09+i%6)-10*u*u
@@ -181,6 +181,15 @@ export class SiegeBoard {
   }
   render(b:Battle,dt:number,aim:Road|undefined,ready:boolean){
     if(!this.stage)return
+    // Measured peak is three concurrent projectiles. Allow ten samples per
+    // projectile and grow only if a new perk actually exceeds the pool.
+    if(10*b.flights.length>this.trails.mesh.instanceMatrix.count){
+      const old=this.trails.mesh
+      this.stage.scene.remove(old)
+      old.dispose()
+      this.trails=new Pieces(this.stage.scene,old.geometry,Math.max(160,10*b.flights.length),old.material as T.Material)
+      this.piles[this.piles.length-1]=this.trails
+    }
     for(const pool of this.piles)pool.reset()
     this.build(b)
     this.cue.visible=aim!==undefined

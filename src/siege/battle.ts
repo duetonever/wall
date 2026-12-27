@@ -191,5 +191,8 @@ export class Battle {
     this.march()
     if(this.result==='playing'&&!this.enemies.length && this.cursor===this.schedule.length && !this.flights.length)this.result='won'
     this.frame++
+    // Delayed chip and bounce effects aren't necessarily in frame order.
+    if(this.effects.some(f=>this.frame-f.frame>90))
+      this.effects=this.effects.filter(f=>this.frame-f.frame<=90)
   }
 }

@@ -36,7 +36,7 @@ let last=0,accumulator=0,previousHUD='',lastDraw=0,resultTime=0
 let fromPause=false
 let alertUntil=0
 let hadBoss=false
-let effectIdx=0
+const heard=new WeakSet<object>()
 let lastAuto=0
 const esc=()=>{held=press=combo=false;pointer=-1;cursor=undefined}
 const live=()=>mode==='playing'||mode==='trial'
@@ -54,7 +54,7 @@ function html(id:string,content:string){
 }
 function updateControls(){
   $('shortcuts').innerHTML=touchMode()
-    ?`<div>${icon('aim')}按住敌人拖动连投，点「抽底」发射组合</div><div>${icon('bricks')}点城门路名切换取砖来源，再点取消</div>`
+    ?`<div>${icon('aim')}准星在指尖上方，拖动连投，点「抽底」发射组合</div><div>${icon('bricks')}点城门路名切换取砖来源，再点取消</div>`
     :desktopKeys
   previousHUD=''
 }
@@ -81,7 +81,6 @@ function setMode(next:Mode){
 function ready(){
   battle=run.battle
   setMode('ready')
-  effectIdx=0
   hadBoss=false
   lastAim={aim:1,depth:1}
   pendingFirst=run.stage===3?openingLane:undefined
@@ -125,7 +124,6 @@ function trial(){
   battle=bench.shop.trial(bench.focus)
   setMode('trial')
   scrollTo(0,0)
-  effectIdx=0
   sound.play('break')
   refresh()
 }
@@ -194,7 +192,7 @@ function refresh(){
   }
   const label=run.stage===2?'首领战':'第 '+(run.stage+1)+' 战'
   let caption=intros[run.stage]
-  if(touchMode()&&run.stage===0)caption='按住敌人连投，点抽底打出组合炮。'
+  if(touchMode()&&run.stage===0)caption='在敌人下方按住连投，点抽底打出组合炮。'
   if(mode==='playing'){
     const feeding=b.source(),feed=b.wall[feeding]
     const next=feed[end(feed,false)]?.at(-1)
@@ -210,11 +208,14 @@ function refresh(){
 }
 function aimAt(e:PointerEvent|MouseEvent){
   const rect=marks.getBoundingClientRect()
-  const x=(e.clientX-rect.left)/rect.width,y=(e.clientY-rect.top)/rect.height
+  const x=Math.min(1,Math.max(0,(e.clientX-rect.left)/rect.width))
+  const fingerY=(e.clientY-rect.top)/rect.height
+  const touch='pointerType' in e&&e.pointerType==='touch'
+  const y=Math.min(1,Math.max(0,fingerY-(touch?40/rect.height:0)))
   const {aim,depth}=pointOnLane(x,y)
   const offset=(x-.5)*26-(aim-1)*6.3
   lastAim={aim,depth,offset}
-  cursor={...lastAim,x,y}
+  cursor={...lastAim,x,y,fingerY:touch?fingerY:undefined}
 }
 function charge(){
   if(mode!=='playing')return
@@ -384,8 +385,9 @@ function draw(t:number){
   if(mode==='trial'&&battle.frame>=108&&lastDraw&&t-lastDraw<62)return
   const b=battle
   let shake=0
-  while(effectIdx<b.effects.length){
-    const effect=b.effects[effectIdx++]
+  for(const effect of b.effects){
+    if(effect.frame>b.frame||heard.has(effect))continue
+    heard.add(effect)
     if(effect.kind==='crash'||effect.kind==='breach'){shake=3;sound.play('break')}
     if(effect.kind==='blast'){shake=2;sound.play('blast')}
     if(effect.kind==='hit'&&t-lastAuto>68){lastAuto=t;sound.play('hit')}

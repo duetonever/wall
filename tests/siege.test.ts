@@ -170,3 +170,17 @@ test('抽底战报单独统计主弹、追加爆炸、碎片和跳弹，不计�
   expect(b.lastCombo).toMatchObject({name:'穿甲连爆',kills:5,damage:5})
   expect(b.stats.kills).toBe(6)
 })
+
+test('双投长局清理历史效果，同时保留未来触发的跳弹',()=>{
+  const b=new Battle(startingWall(),Array.from({length:90},(_,i)=>({...dummies[0],time:i*.65,progress:0})),5,0,['double'])
+  b.effects.push({kind:'jump',frame:140,at:dummies[0]},{kind:'chip',frame:0,at:dummies[0]})
+  let peak=0
+  for(let i=0;i<3600 && b.result==='playing';i++){
+    b.tick({aim:1,fire:true,combo:i%240===0})
+    peak=Math.max(peak,b.effects.length)
+    if(i===100)expect(b.effects.map(x=>x.kind)).toContain('jump')
+    if(b.effects.some(x=>b.frame-x.frame>90))throw Error('滞留历史效果')
+  }
+  expect(b.frame).toBeGreaterThan(1000)
+  expect(peak).toBeLessThan(40)
+})

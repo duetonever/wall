@@ -265,7 +265,7 @@ pre{user-select:text;overflow:auto;max-height:49vh;font-size:12px;white-space:pr
   .hud .meter{flex-basis:100%;order:4;max-width:none}
   .hud svg{width:16px;height:16px}.hud b{font-size:17px}
   .hud span,#lanes small{display:none}
-  #field{aspect-ratio:26/17}
+  #lanes button{top:86%}
   #lanes button{padding:2px 6px;font-size:10px;min-height:19px}
   #lanes button span{font-size:11px}
   #alert{bottom:1%;font-size:11px;padding:2px 8px}
@@ -327,3 +327,8 @@ pre{user-select:text;overflow:auto;max-height:49vh;font-size:12px;white-space:pr
   .reward .explain{font-size:12px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+@media (pointer:coarse),(max-width:680px){
+  #lanes button{min-width:44px;min-height:36px;font-size:12px}
+  .pile .grip,.pile .block{touch-action:none}
+  .rack{overscroll-behavior:contain}
+}
