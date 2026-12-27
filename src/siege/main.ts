@@ -1,6 +1,7 @@
 import './style.css'
 import {Sound} from '../audio/sound'
 import {roads,type Road} from '../core/types'
+import {CanvasBoard} from './canvasBoard'
 import {SiegeBoard,pointOnLane} from './board'
 import {Campaign, type Reward} from './campaign'
 import {$,stageNames,icon,mini,intros,laneNames,prizes} from './art'
@@ -17,7 +18,7 @@ const sound=new Sound()
 const marks=$<HTMLCanvasElement>('marks')
 const panel=$<HTMLDialogElement>('modal')
 const attack=$<HTMLButtonElement>('attack')
-const board=new SiegeBoard($<HTMLCanvasElement>('world'))
+let board:SiegeBoard|CanvasBoard
 const feedback=new Feedback(marks)
 const narrow=matchMedia('(max-width:680px)')
 const coarse=matchMedia('(pointer:coarse)')
@@ -464,7 +465,23 @@ function draw(t:number){
 }
 async function init(){
   sound.prepare()
-  await board.init()
+  const canvas=$<HTMLCanvasElement>('world')
+  const lite=new URLSearchParams(location.search).get('mode')==='2d'
+  try{
+    if(lite||!window.WebGL2RenderingContext||!window.DecompressionStream||
+      !canvas.getContext('webgl2',{antialias:true,alpha:true,powerPreference:'high-performance'})){
+      board=new CanvasBoard(canvas)
+    }else{
+      board=new SiegeBoard(canvas)
+      await board.init()
+    }
+  }catch(error){
+    // A canvas already bound to WebGL cannot acquire a 2D context.
+    const replacement=canvas.cloneNode(false) as HTMLCanvasElement
+    canvas.replaceWith(replacement)
+    board=new CanvasBoard(replacement)
+    console.warn('3D 加载失败，切换轻量沙盘',error)
+  }
   ready()
   draw(now())
   $('boot').hidden=true
@@ -473,6 +490,6 @@ async function init(){
   if(pending)resumePanel(pending.run,!!pending.shop)
 }
 init().catch(e=>{
-  $('boot').textContent='3D 沙盘加载失败。请用启用硬件加速的 Chrome 或 Edge 打开。'+e.message
+  $('boot').textContent='沙盘加载失败，请使用较新的浏览器。'+e.message
   console.error(e)
 })

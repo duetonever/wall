@@ -4,7 +4,7 @@
 
 [在线直玩（维护者部署后开放）](https://duetonever.github.io/wall/siege.html) · **[下载四场试玩版](https://github.com/duetonever/wall/raw/refs/heads/main/play/siege.html)** · [玩法与配方](docs/GUIDE.md) · [旧版五波守城](CLASSIC.md)
 
-下载后用支持 WebGL 2 的 Chrome 或 Edge 打开 `siege.html`。模型和音效都在文件里，可以离线玩。在允许本地存储的浏览器中，刷新可恢复本场起点或最近的工坊排列。
+下载后用新版 Chrome 或 Edge 打开 `siege.html`。没有 WebGL 2 时自动使用 Canvas 2D，也可打开 `siege.html?mode=2d` 主动使用轻量沙盘。模型和音效都在文件里，可以离线玩。在允许本地存储的浏览器中，刷新可恢复本场起点或最近的工坊排列。
 
 ![第四场重甲潮，右路抽底触发跳跃震爆，击破六个敌人](docs/siege.png)
 
