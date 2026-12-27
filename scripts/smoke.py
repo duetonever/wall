@@ -52,7 +52,11 @@ with sync_playwright() as pl:
         for t in range(110):
             if p.locator("#modal").is_visible():
                 break
-            aim(([1, 0, 1, 2] if n == 2 else [1, 0, 2])[t % (4 if n == 2 else 3)])
+            aim(
+                ([1, 0, 1, 2] if n in (2, 4) else [1, 0, 2])[
+                    t % (4 if n in (2, 4) else 3)
+                ]
+            )
             if t % 9 == 0:
                 p.keyboard.press("Space")
             for i in range(3):
@@ -143,6 +147,13 @@ with sync_playwright() as pl:
     click('[data-do="campaign"]')
     click('[data-do="resume"]')
     assert p.locator("#count").inner_text() == "84"
+    click("#modeLink")
+    click('[data-do="resume"]')
+    stage(4)
+    assert "每日挑战" in p.locator("#modal").inner_text()
+    print("daily final", p.locator("#modal").inner_text())
+    click('[data-do="campaign"]')
+    click('[data-do="resume"]')
     print("daily -> restored campaign", p.locator("#mission").inner_text())
     assert not errors
     b.close()

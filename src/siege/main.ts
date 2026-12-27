@@ -76,6 +76,7 @@ let last=0,accumulator=0,previousHUD='',lastDraw=0,resultTime=0
 let fromPause=false
 let alertUntil=0
 let hadBoss=false
+let finishFrameTime=0
 const heard=new WeakSet<object>()
 const warned=new WeakSet<object>()
 let lastAuto=0
@@ -106,6 +107,7 @@ function setMode(next:Mode){
   esc()
   last=lastDraw=accumulator=0
   previousHUD=''
+  finishFrameTime=0
   document.body.classList.toggle('inShop',mode==='workshop')
   document.body.classList.toggle('play',mode==='playing')
   $('workshop').hidden=mode!=='workshop'
@@ -490,11 +492,14 @@ function draw(t:number){
   }
   if(mode==='result'&&t-resultTime>=660){endPanel(run);return}
   if(!live()&&lastDraw&&t-lastDraw<50)return
-  if(mode==='trial'&&battle.frame>=108&&lastDraw&&t-lastDraw<62)return
+  if(mode==='trial'&&(battle.frame>=108||finishFrameTime&&t-finishFrameTime>900)&&lastDraw&&t-lastDraw<62)return
   const b=battle
+  // Let the final hit finish animating without adding time to the score.
+  if(b.result!=='playing'&&!finishFrameTime)finishFrameTime=t
+  const visualFrame=b.frame+(finishFrameTime?Math.floor((t-finishFrameTime)*hz/1000):0)
   let shake=0
   for(const effect of b.effects){
-    if(effect.frame>b.frame||heard.has(effect))continue
+    if(effect.frame>visualFrame||heard.has(effect))continue
     heard.add(effect)
     if(effect.kind==='jump'||effect.kind==='push')sound.play('bounce')
     if(effect.kind==='pierce'&&t-lastAuto>65){sound.play('heavy');lastAuto=t}
@@ -508,8 +513,8 @@ function draw(t:number){
   refresh()
   const elapsed=lastDraw?Math.min(.16,(t-lastDraw)/1000):0
   lastDraw=t
-  board.render(b,elapsed,cursor?.aim,mode==='ready')
-  feedback.draw(b,cursor)
+  board.render(b,elapsed,cursor?.aim,mode==='ready',visualFrame)
+  feedback.draw(b,cursor,visualFrame)
 }
 function activateLight(){
   // A WebGL canvas cannot be rebound to 2D. Keep the overlay (and thus input

@@ -160,10 +160,10 @@ export class SiegeBoard {
       }
     }
   }
-  private rubble(b:Battle){
+  private rubble(b:Battle,visualFrame:number){
     if(this.reduce)return
     for(let j=b.effects.length-1;j>=0;j--){
-      const f=b.effects[j],age=b.frame-f.frame
+      const f=b.effects[j],age=visualFrame-f.frame
       if(age>55)break
       if(age<0||age>23)continue
       const crash=f.kind==='breach'||f.kind==='crash'
@@ -182,7 +182,7 @@ export class SiegeBoard {
       }
     }
   }
-  render(b:Battle,dt:number,aim:Road|undefined,ready:boolean){
+  render(b:Battle,dt:number,aim:Road|undefined,ready:boolean,visualFrame=b.frame){
     if(!this.stage)return
     // Measured peak is three concurrent projectiles. Allow ten samples per
     // projectile and grow only if a new perk actually exceeds the pool.
@@ -207,7 +207,7 @@ export class SiegeBoard {
     this.knight.mixer.update(dt)
     this.ranks.update(b,dt,ready,this.shadows)
     for(const f of b.flights)this.rocket(b,f)
-    this.rubble(b)
+    this.rubble(b,visualFrame)
     for(const pool of this.piles)pool.finish()
     this.stage.draw()
   }

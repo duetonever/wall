@@ -66,3 +66,21 @@ test('连续 30 个每日种子：混合抽底稳定通关，纯连投会耗更�
   }
   expect(consumed[1]).toBeLessThan(consumed[0])
 })
+
+test('击杀霜冠王立即撤去未来召唤，保留正常来敌且不改动重试时间表',()=>{
+  const schedule:Spawn[]=[
+    {...ram,kind:'king',summoner:true},
+    {...ram,time:1,kind:'skull'},
+    {...ram,time:26,summoned:true}
+  ]
+  const b=new Battle(dailyWall(1),schedule)
+  b.tick({aim:1,combo:true})
+  b.enemies[0].hp=1
+  for(let i=0;i<25;i++)b.tick({aim:1})
+  expect(b.remaining).toBe(1)
+  expect(b.schedule).toHaveLength(2)
+  expect(schedule).toHaveLength(3)
+  while(b.result==='playing'&&b.seconds<3)b.tick({aim:1,fire:true})
+  expect(b.result).toBe('won')
+  expect(b.seconds).toBeLessThan(2)
+})

@@ -38,13 +38,14 @@ export class CanvasBoard {
     if(ram||boss){
       if(boss)c.scale(1.4,1.4)
       for(const x of [-29,16])this.rect(x,-6,13,35,ink)
-      this.rect(-26,-27,52,47,boss?'#555571':roof,4)
+      this.rect(-26,-27,52,47,e.summoner?'#624a92':boss?'#555571':roof,4)
       this.rect(-23,-19,46,7,gold)
       this.rect(-14,-3,28,33,face,4)
       this.rect(-10,10,20,16,ink)
       if(boss){
-        for(const x of [-19,-5,9])this.rect(x,-39,10,17,gold,2)
-        this.rect(-19,-28,38,6,gold)
+        const crown=e.summoner?'#8de9ff':gold
+        for(const x of [-19,-5,9])this.rect(x,-39,10,17,crown,2)
+        this.rect(-19,-28,38,6,crown)
       }
     }else{
       for(const x of [-12,4])this.rect(x,11,9,18,ink)

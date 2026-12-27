@@ -69,7 +69,7 @@ export class Feedback {
     }
     c.globalAlpha=1
   }
-  draw(b:Battle,cursor?:Cursor){
+  draw(b:Battle,cursor?:Cursor,visualFrame=b.frame){
     const {canvas,ctx:c}=this
     const w=1100,h=w*14.5/26
     this.w=w;this.h=h
@@ -106,7 +106,7 @@ export class Feedback {
       else if(e.progress>.8)this.label(x,y-9,'!',red,23)
     }
     for(let i=b.effects.length-1;i>=0;i--){
-      const f=b.effects[i],age=b.frame-f.frame
+      const f=b.effects[i],age=visualFrame-f.frame
       if(age>65)break
       this.effect(f,age)
     }

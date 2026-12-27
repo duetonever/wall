@@ -35,7 +35,10 @@ export class Battle {
   private cursor=0
   private nextFire=0
   private feeding?:Road
-  constructor(public wall:Wall,readonly schedule:Spawn[],public gate=5,public reserve=0,readonly perks:Perk[]=[]){}
+  constructor(public wall:Wall,readonly schedule:Spawn[],public gate=5,public reserve=0,readonly perks:Perk[]=[]){
+    // Canceled reinforcements belong to this attempt only.
+    this.schedule=[...schedule]
+  }
   get arrived(){return this.cursor}
   get remaining(){return this.schedule.length-this.cursor+this.enemies.length}
   get seconds(){return this.frame/hz}
@@ -92,6 +95,10 @@ export class Battle {
     this.effects.push({kind:'hit',at:{...e},frame:this.frame+delay,damage,fatal:e.hp<=0})
     if(e.hp<=0){
       this.stats.kills++
+      if(e.summoner){
+        for(let i=this.schedule.length-1;i>=this.cursor;i--)
+          if(this.schedule[i].summoned)this.schedule.splice(i,1)
+      }
       this.enemies.splice(this.enemies.indexOf(e),1)
       if(this.perks.includes('salvage')&&this.stats.kills%6===0){
         this.reserve+=supply(this.wall,1)
@@ -201,9 +208,13 @@ export class Battle {
   tick(input:Input){
     if(this.result!=='playing')return
     while(this.cursor<this.schedule.length && this.schedule[this.cursor].time<=this.seconds){
-      const spec=this.schedule[this.cursor++]
+      const spec=this.schedule[this.cursor]
       // The frost queen's reinforcements fail if she is dead or controlled.
-      if(spec.summoned&&!this.enemies.some(e=>e.summoner&&!e.stun))continue
+      if(spec.summoned&&!this.enemies.some(e=>e.summoner&&!e.stun)){
+        this.schedule.splice(this.cursor,1)
+        continue
+      }
+      this.cursor++
       this.enemies.push({...spec,id:this.cursor,hp:health[spec.kind],stun:0,blink:0})
     }
     for(const f of this.flights){
