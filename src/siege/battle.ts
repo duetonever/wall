@@ -54,9 +54,13 @@ export class Battle {
     return roads.reduce((a,b)=>size(this.wall[a])>=size(this.wall[b])?a:b)
   }
   target(aim:Road,depth=1,offset?:number){
-    const line=this.enemies.filter(e=>e.lane===aim)
-    const distance=(e:Enemy)=>Math.abs(e.progress-depth)+(offset===undefined?0:.06*Math.abs(e.offset-offset))
-    return line.sort((a,b)=>distance(a)-distance(b))[0] as Enemy|undefined
+    let nearest:Enemy|undefined,best=Infinity
+    for(const e of this.enemies){
+      if(e.lane!==aim)continue
+      const distance=Math.abs(e.progress-depth)+(offset===undefined?0:.06*Math.abs(e.offset-offset))
+      if(distance<best){best=distance;nearest=e}
+    }
+    return nearest
   }
   get cooldown(){return Math.max(0,(this.nextCombo-this.frame)/hz)}
   private shoot(enemy:Enemy,combo:boolean){

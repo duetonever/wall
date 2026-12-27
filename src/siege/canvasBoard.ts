@@ -68,11 +68,13 @@ export class CanvasBoard {
     for(let j=0;j<70;j++)this.rect(j*193%width,j*43%height,20+j%23,3,'#b1ebd9')
     this.rect(68,31,964,560,'#795841',5)
     this.rect(68,31,964,531,'#9bb66a')
+    const source=b.cooldown?-1:b.source(true)
     for(const lane of roads){
       const x=laneX(lane)
       this.rect(x-110,53,220,338,lane===aim?'#ffe69d':'#ebbe78')
       for(let j=0;j<44;j++)this.rect(x-99+j*71%191,60+j*59%303,9,4,'#ba7b4a55')
       const line=b.wall[lane],w=214/line.length
+      const highlighted=lane===source?end(line,true):-1
       this.rect(x-112,377,224,169,'#594a3d',3)
       for(const [col,pile] of line.entries()){
         const left=x-107+col*w
@@ -85,7 +87,7 @@ export class CanvasBoard {
             c.fillText(icons[k],left+w/2,y+22)
           }
         }
-        if(lane===b.source(true)&&!b.cooldown&&col===end(line,true)){
+        if(col===highlighted){
           c.strokeStyle=gold;c.lineWidth=5;c.strokeRect(left,502-33*pile.length,w-1,33*pile.length)
         }
       }

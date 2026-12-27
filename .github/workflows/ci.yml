@@ -37,6 +37,7 @@ jobs:
           python scripts/smoke.py
           python scripts/entry_smoke.py
           python scripts/touch_smoke.py
+          python scripts/idle_smoke.py
       - uses: actions/upload-artifact@v4
         with:
           name: wall-offline

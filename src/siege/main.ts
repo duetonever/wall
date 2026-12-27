@@ -104,7 +104,22 @@ function html(id:string,content:string){
   el.dataset.content=content
   el.innerHTML=content
 }
+// Static boards do not need a perpetual animation loop. Always coalesce
+// invalidations so that mode changes inside a tick cannot start a second loop.
+let scheduled=false
+function requestDraw(){
+  if(scheduled)return
+  scheduled=true
+  requestAnimationFrame(draw)
+}
+function invalidate(){
+  lastDraw=0
+  requestDraw()
+}
+window.addEventListener('resize',invalidate)
+reduced.addEventListener('change',invalidate)
 function updateControls(){
+  invalidate()
   $('shortcuts').innerHTML=touchMode()
     ?`<div>${icon('aim')}准星在指尖上方，拖动连投，点「抽底」发射组合</div><div>${icon('bricks')}点城门路名切换取砖来源，再点取消</div>`
     :desktopKeys
@@ -197,6 +212,7 @@ function lock(lane?:Road){
   if(lane!==undefined && !size(b.wall[lane])){notify('这一路已没有砖');return}
   pendingFirst=undefined
   b.locked=lane===b.locked?undefined:lane
+  invalidate()
   sound.play('pick')
   notify(b.locked===undefined?'自动选择砖最多的一路':'从'+laneNames[b.locked]+'取砖 · 再按一次解除')
   refresh()
@@ -212,9 +228,15 @@ function refresh(){
   $('boss').hidden=!king
   if(king){
     const next=king.summoner?b.nextSummon:undefined
-    $('boss').querySelector('b')!.textContent=king.summoner?'霜冠王'+(next?' · '+laneNames[next.lane]+'召唤 '+Math.max(0,next.time-b.seconds).toFixed(1)+'s':''):'铁冠王'
-    $('boss').querySelector('i')!.style.width=100*king.hp/health.king+'%'
-    $('boss').querySelector('strong')!.textContent=king.hp+' / '+health.king
+    const name=king.summoner?'霜冠王'+(next?' · '+laneNames[next.lane]+'召唤 '+Math.max(0,next.time-b.seconds).toFixed(1)+'s':''):'铁冠王'
+    const title=$('boss').querySelector('b')!
+    const life=$('boss').querySelector('strong')!
+    const hp=king.hp+' / '+health.king
+    if(title.textContent!==name)title.textContent=name
+    if(life.textContent!==hp){
+      $('boss').querySelector('i')!.style.width=100*king.hp/health.king+'%'
+      life.textContent=hp
+    }
   }
   const key=[b.frame>>2,!!b.lastCombo,b.locked,ammo,b.reserve,s.throws,s.combos,s.kills,s.lost,b.gate,b.enemies.length,mode].join('/')
   if(previousHUD===key)return
@@ -366,6 +388,7 @@ function panelBack(){
   if(fromPause&&panel.classList.contains('help')){pausePanel(run,board instanceof SiegeBoard);fromPause=false;return}
   closePanel()
   last=lastDraw=0
+  requestDraw()
 }
 function pause(){
   if(['loading','result','workshop','trial'].includes(mode)||panel.open)return
@@ -455,7 +478,10 @@ window.addEventListener('keydown',e=>{
   if(['Digit1','Digit2','Digit3'].includes(e.code)&&!e.repeat)lock((Number(e.code.at(-1))-1) as Road)
 })
 window.addEventListener('blur',()=>{if(mode==='playing')pause();else esc()})
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode==='playing')pause()})
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden&&mode==='playing')pause()
+  if(!document.hidden)invalidate()
+})
 
 function tick(){
   const b=battle
@@ -513,7 +539,7 @@ function tick(){
 }
 
 function draw(t:number){
-  requestAnimationFrame(draw)
+  scheduled=false
   if(mode==='loading'||mode==='workshop'||document.hidden||panel.open){last=0;return}
   if(alertUntil&&t>=alertUntil){alertUntil=0;$('alert').textContent='';previousHUD=''}
   const delta=Math.min(.2,Math.max(0,last?(t-last)/1000:0))
@@ -526,8 +552,10 @@ function draw(t:number){
     }
   }
   if(mode==='result'&&t-resultTime>=660){endPanel(run);return}
+  const still=mode==='ready'&&(board instanceof CanvasBoard||reduced.matches)
+  const settled=mode==='trial'&&(battle.frame>=108||finishFrameTime&&t-finishFrameTime>900)
+  if(!still&&!settled)requestDraw()
   if(!live()&&lastDraw&&t-lastDraw<50)return
-  if(mode==='trial'&&(battle.frame>=108||finishFrameTime&&t-finishFrameTime>900)&&lastDraw&&t-lastDraw<62)return
   const b=battle
   // Let the final hit finish animating without adding time to the score.
   if(b.result!=='playing'&&!finishFrameTime)finishFrameTime=t
@@ -562,6 +590,7 @@ function activateLight(){
   board.render(battle,0,cursor?.aim)
   if(old instanceof SiegeBoard)old.dispose()
   last=lastDraw=accumulator=0
+  requestDraw()
 }
 async function init(){
   sound.prepare()
@@ -590,7 +619,7 @@ async function init(){
   }
   const day=location.hash.match(/^#daily-(\d{1,5})$/)
   switchRun(unlocked&&day?Number(day[1]):undefined)
-  draw(now())
+  requestDraw()
   $('boot').hidden=true
 }
 init().catch(e=>{

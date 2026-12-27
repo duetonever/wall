@@ -282,3 +282,23 @@ test('首战提示跟随实战操作，先抽底或先连投都能学另一招',
     expect(firstBattleHint(b,true,1,true)).toContain('拖到右路')
   }
 })
+
+test('十分钟稀疏来敌，投石索接班后特效与飞行物仍只保留短时窗口',()=>{
+  const schedule:Spawn[]=Array.from({length:461},(_,i)=>({
+    kind:'skull',lane:1,progress:0,offset:0,time:i*1.31
+  }))
+  const b=new Battle(startingWall(),schedule,5,0,['double'])
+  let effects=0,flights=0
+  while(b.result==='playing'&&b.seconds<620){
+    b.tick({aim:1,fire:true,combo:!b.cooldown&&b.seconds<45})
+    effects=Math.max(effects,b.effects.length)
+    flights=Math.max(flights,b.flights.length)
+  }
+  expect(b.result).toBe('won')
+  expect(b.seconds).toBeGreaterThan(600)
+  expect(b.stats.sling).toBeGreaterThan(300)
+  expect(b.stats.kills).toBe(schedule.length)
+  expect(effects).toBeLessThan(20)
+  expect(flights).toBeLessThanOrEqual(3)
+  expect(b.volleys.length).toBeLessThanOrEqual(12)
+})
