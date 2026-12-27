@@ -70,6 +70,11 @@ with sync_playwright() as pl:
 
     for i in range(3):
         stage(i)
+        settled = p.locator("#modal").inner_text()
+        p.reload()
+        assert "已获胜" in p.locator("#modal").inner_text()
+        click('[data-do="resume"]')
+        assert p.locator("#modal").inner_text() == settled
         click(['[data-prize="shards"]', '[data-prize="repair"]', '[data-do="work"]'][i])
     sample = p.locator('[data-action="sample0"]')
     sample.focus()

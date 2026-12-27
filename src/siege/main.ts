@@ -380,7 +380,12 @@ panel.onclick=e=>{
     case 'resume':
       if(!pending)return
       run=pending.run
-      if(pending.shop)openBench()
+      if(run.battle.result==='won'){
+        battle=run.battle
+        setMode('result')
+        refresh()
+        endPanel(run)
+      }else if(pending.shop)openBench()
       else ready()
       pending=undefined
       break
@@ -471,6 +476,7 @@ function tick(){
       unlocked=true
       try{localStorage.setItem(unlockKey,'1')}catch{/* memory only */}
     }
+    if(b.result==='won'&&run.stage<3)save()
     setMode('result')
     resultTime=now()
     sound.play(b.result==='won'?'win':'lose')

@@ -71,3 +71,32 @@ test('损坏、未来版本和跨标签更新的进度保持原样',()=>{
   blocked.write(fresh)
   expect(blocked.warning).toBeTruthy()
 })
+
+test('领奖前和进工坊前刷新，保留结算且同一奖励不能领两次',()=>{
+  let run=new Campaign(44)
+  for(const reward of ['spring','salvage',undefined] as const){
+    win(run)
+    const before=run.battle
+    const raw=run.snapshot()
+    run=Campaign.resume(raw).run
+    expect(run.battle.result).toBe('won')
+    expect(run.battle.wall).toEqual(before.wall)
+    expect(run.battle.stats).toEqual(before.stats)
+    expect(run.battle.gate).toBe(before.gate)
+    expect(run.battle.reserve).toBe(before.reserve)
+    for(const patch of [{gate:0},{reserve:199},{stats:{}},{wall:[]}]){
+      const invalid=JSON.parse(raw)
+      Object.assign(invalid.victory,patch)
+      expect(()=>Campaign.resume(JSON.stringify(invalid))).toThrow()
+    }
+    if(reward){
+      run.choose(reward)
+      expect(()=>run.choose(reward)).toThrow()
+    }else run.deploy(run.rebuild())
+    expect(JSON.parse(run.snapshot())).not.toHaveProperty('victory')
+  }
+  expect(run.history).toHaveLength(3)
+  expect(run.rewards).toEqual(['spring','salvage'])
+  win(run)
+  expect(Campaign.resume(run.snapshot()).run.battle.result).toBe('playing')
+})

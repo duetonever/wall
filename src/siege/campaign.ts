@@ -39,7 +39,11 @@ export class Campaign {
   snapshot(shop?:Workshop){
     const {stage,seed,rewards,history,checkpoint,first,locks}=this
     const draft=shop&&{edits:shop.edits,wall:shop.wall,first:shop.first,locks:shop.locks}
-    return JSON.stringify({version:1,daily:this.daily,edits:this.edits,stage,seed,rewards,history,checkpoint,first,locks,draft})
+    // Keep the settlement separate from the retry checkpoint. Only the
+    // first chapter needs an unclaimed reward or a workshop transition.
+    const {wall,gate,reserve,stats,result}=this.battle
+    const victory=stage<3&&result==='won'?{wall,gate,reserve,stats}:undefined
+    return JSON.stringify({version:1,victory,daily:this.daily,edits:this.edits,stage,seed,rewards,history,checkpoint,first,locks,draft})
   }
 
   static resume(raw:string){
@@ -61,9 +65,10 @@ export class Campaign {
       else if(r!=='repair')perks.push(r)
     }
     valid(Array.isArray(history)&&history.length===(daily?0:stage))
-    for(const entry of history){
+    function checkStats(entry:Record<string,number>){
       valid(Object.keys(run.battle.stats).every(key=>int(entry[key],1000000)))
     }
+    history.forEach(checkStats)
     const allowed=daily?['stone','heavy','bomb','spring','ice','magnet']:['stone','heavy','bomb','spring']
     const expected=daily?dailyWall(seed):stage===3?expand(run.blueprint):run.blueprint
     const inventory=(w:Wall)=>w.flat(2).sort().join(',')
@@ -96,6 +101,18 @@ export class Campaign {
     run.first=first
     run.locks=locks
     run.retry()
+    if(data.victory!==undefined){
+      valid(stage<3&&draft===undefined)
+      const {wall,gate,reserve,stats}=data.victory
+      checkWall(wall,first,locks)
+      checkStats(stats)
+      valid(int(gate,checkpoint.gate)&&gate>0&&gate+stats.breaches===checkpoint.gate)
+      valid(int(reserve,200)&&stats.kills<=stages[stage].length)
+      valid(count(wall)+reserve+stats.throws+stats.lost+stats.combos
+        <=count(checkpoint.wall)+checkpoint.reserve+stats.recovered)
+      valid(stats.recovered===(perks.includes('salvage')?Math.floor(stats.kills/6):0))
+      Object.assign(run.battle,{wall,gate,reserve,stats,result:'won'})
+    }
     let shop:Workshop|undefined
     if(draft!==undefined){
       valid(stage===3)

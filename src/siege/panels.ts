@@ -64,8 +64,10 @@ export function pausePanel(run:Campaign,three:boolean){
     <div class="pauseActions">${action('back','继续游戏',true)}${action('help','查看玩法')}${three?action('lite','切到轻量 2D'):''}${action('retry','重试本场')}${run.stage===3?action('work','重新砌墙'):''}${run.daily?action('campaign','返回战役'):action('confirm','从头再来')}</div>`)
 }
 export function resumePanel(run:Campaign,draft:boolean,unlocked:boolean){
-  showPanel('resume',`${badge(run.daily?'每日挑战 · '+dateLabel(run.seed):'本机存档')}<h2>${draft?'继续砌墙？':run.daily?'继续挑战霜冠王？':'继续第 '+(run.stage+1)+' 战？'}</h2>
-    <p>${draft?'恢复上次排列、首发路与锁定垛。':'从本场开战前恢复，保留已选奖励。'}</p>
+  const won=run.battle.result==='won'
+  const next=run.stage===2?'继续重组城墙？':'继续领取战利品？'
+  showPanel('resume',`${badge(run.daily?'每日挑战 · '+dateLabel(run.seed):'本机存档')}<h2>${won?next:draft?'继续砌墙？':run.daily?'继续挑战霜冠王？':'继续第 '+(run.stage+1)+' 战？'}</h2>
+    <p>${won?'第 '+(run.stage+1)+' 战已获胜，无需重打。':draft?'恢复上次排列、首发路与锁定垛。':'从本场开战前恢复，保留已选奖励。'}</p>
     <div class="dialogButtons">${action('resume','继续上次进度',true)}${action('confirm','开新局')}${unlocked?(run.daily?action('campaign','返回战役'):action('daily','每日挑战')):''}</div>`)
 }
 export function confirmPanel(daily:boolean){
