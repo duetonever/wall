@@ -45,7 +45,7 @@ export class Bench {
   }
   private note=instruction
   private drag?:{slot:Slot;x:number;y:number;moved:boolean}
-  constructor(readonly shop:Workshop,private test:()=>void,private fight:()=>void,private tap:()=>void,private save:()=>void){
+  constructor(readonly shop:Workshop,private test:()=>void,private fight:()=>void,private tap:()=>void,private save:()=>void,private best?:string){
     this.focus=shop.opening
     try{
       const saved=JSON.parse(localStorage.getItem('wall.siege.recipes.v1')??'[]')
@@ -159,7 +159,8 @@ export class Bench {
     }else if(cmd==='lock'){
       this.shop.toggleLock(s)
       this.note=this.shop.protected(s)?'已保护此位置，一键调配不会借用。':'已允许其他垛借材。'
-    }else if(cmd==='import'){
+    }else if(cmd==='import'||cmd==='best'){
+      if(cmd==='best'&&this.best)this.code=this.best
       const pattern=decode(this.code)
       if(pattern){
         this.clipboard=pattern
@@ -299,6 +300,7 @@ export class Bench {
       </div>
       <div class="forecast" role="status"></div>
       <div class="pair"><button data-action="copy">复制配方</button><button data-action="paste">套用<small></small></button><button data-action="trial">${icon('aim')}试射</button></div>
+      ${this.best?'<button class="best" data-action="best">读入纪录首炮 '+this.best+'</button>':''}
       <details class="collectionBook">
       <summary></summary>
       <div class="range"><input aria-label="配方码" maxlength="12" placeholder="W1-重火火弹"><button data-action="import">读入</button></div>

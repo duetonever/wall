@@ -403,3 +403,6 @@ body.play .reports{display:flex}
   #mission .headline:has([data-opening]) strong,#mission .headline:has([data-opening]) .seal{display:none}
   #mission [data-opening]{font-size:12px;min-height:30px}
 }
+
+dialog .bestLine,.recipePane .best{background:#daefe0;color:var(--pine);font-weight:700;font-size:14px;margin-top:10px;border-radius:8px;padding:6px 10px}
+.recipePane .best{width:100%;font-size:13px}

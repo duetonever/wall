@@ -1,6 +1,7 @@
 import {$,icon,stageNames,trophy,prizes} from './art'
 import type {Campaign} from './campaign'
 import {dateLabel} from './daily'
+import {records,type Comparison} from './records'
 import {score} from './report'
 import {count} from './wall'
 import notices from './notices.txt?raw'
@@ -19,7 +20,16 @@ const x=action('back',icon('cross'))
 const badge=(s:string)=>`<div class="strap"><span>${s}</span></div>`
 const stats=(kills:number,combos:number,explosions:number)=>`<div class="stats"><strong>击破 <b>${kills}</b></strong><strong>抽底 <b>${combos}</b></strong><strong>爆炸 <b>${explosions}</b></strong></div>`
 const exportLink='<p class="export">'+action('export','导出试玩摘要 JSON')+' 仅保存到本机，不上传</p>'
-export function endPanel(run:Campaign){
+function bestLine(run:Campaign,comparison?:Comparison){
+  if(run.stage!==3)return ''
+  const best=comparison?.best??records.find(run)
+  if(!best)return ''
+  const prefix=run.daily?'本日':'同奖励路线'
+  const old=comparison?.previous
+  const label=!comparison?'':old===undefined?' · 首次通关':best.points>old?' · 新纪录 +'+(best.points-old):''
+  return '<p class="bestLine">'+prefix+'最佳 '+best.points+' 分'+label+(best.opening?'<br>纪录首炮 '+best.opening:'')+'</p>'
+}
+export function endPanel(run:Campaign,comparison?:Comparison){
   const b=run.battle,s=b.stats
   if(b.result==='lost'){
     showPanel('summary',`${trophy('broken')}${badge(run.daily?'每日挑战 · 霜冠王':'第 '+(run.stage+1)+' 战 · '+stageNames[run.stage])}
@@ -51,6 +61,7 @@ export function endPanel(run:Campaign){
   const sum=(key:keyof typeof s)=>all.reduce((total,entry)=>total+entry[key],0)
   showPanel('summary',`${badge(run.daily?'每日挑战 · '+dateLabel(run.seed):'四战全胜')}<h2>${run.daily?'霜冠王':'重甲潮'} · ${rating.grade} 级</h2>
     <p>末战 ${rating.points} 分 · 单炮最高 <b>${b.bestCombo} 击破</b> · ${b.seconds.toFixed(1)} 秒<br>城门耐久 ${b.gate} / 5 · 余砖 ${rating.remaining} 块</p>
+    ${bestLine(run,comparison)}
     <details><summary>评分明细</summary><p>组合炮 ${rating.volley} / 40 · 防守 ${rating.defense} / 20 · 余砖 ${rating.efficiency} / 20 · 速度 ${rating.speed} / 20<br>85 分达 S，65 分达 A。试试把最强一炮留给成队的重甲。</p></details>
     ${stats(sum('kills'),sum('combos'),sum('explosions'))}
     <div class="collection">${run.rewards.map(r=>`<span class="seal">${prizes[r].name}</span>`).join('')}</div>
@@ -68,6 +79,7 @@ export function resumePanel(run:Campaign,draft:boolean,unlocked:boolean){
   const next=run.stage===2?'继续重组城墙？':'继续领取战利品？'
   showPanel('resume',`${badge(run.daily?'每日挑战 · '+dateLabel(run.seed):'本机存档')}<h2>${won?next:draft?'继续砌墙？':run.daily?'继续挑战霜冠王？':'继续第 '+(run.stage+1)+' 战？'}</h2>
     <p>${won?'第 '+(run.stage+1)+' 战已获胜，无需重打。':draft?'恢复上次排列、首发路与锁定垛。':'从本场开战前恢复，保留已选奖励。'}</p>
+    ${bestLine(run)}
     <div class="dialogButtons">${action('resume','继续上次进度',true)}${action('confirm','开新局')}${unlocked?(run.daily?action('campaign','返回战役'):action('daily','每日挑战')):''}</div>`)
 }
 export function confirmPanel(daily:boolean){

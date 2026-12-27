@@ -133,6 +133,7 @@ with sync_playwright() as pl:
     stage(3)
     print("finish", p.locator("#modal").inner_text(), errors)
     assert "四战全胜" in p.locator("#modal").inner_text()
+    assert "同奖励路线最佳" in p.locator(".bestLine").inner_text()
     for command in ("export", "card"):
         with p.expect_download() as download:
             click(f'[data-do="{command}"]')
@@ -180,6 +181,20 @@ with sync_playwright() as pl:
     stage(4)
     assert "每日挑战" in p.locator("#modal").inner_text()
     print("daily final", p.locator("#modal").inner_text())
+    best = p.locator(".bestLine").inner_text()
+    assert "本日最佳" in best and "纪录首炮" in best
+    p.reload()
+    p.locator("#modal.resume").wait_for()
+    assert "本日最佳" in p.locator(".bestLine").inner_text()
+    click('[data-do="resume"]')
+    p.keyboard.press("KeyP")
+    click('[data-do="work"]')
+    before = p.locator(".wallLine").all_inner_texts()
+    click('[data-action="best"]')
+    assert p.locator(".collectionBook input").input_value() in best
+    assert p.locator(".wallLine").all_inner_texts() == before
+    click('[data-action="deploy"]')
+    p.keyboard.press("KeyP")
     click('[data-do="campaign"]')
     click('[data-do="resume"]')
     print("daily -> restored campaign", p.locator("#mission").inner_text())

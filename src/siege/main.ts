@@ -11,6 +11,7 @@ import {recipe,blockNames} from './recipe'
 import {hz,health,type Input} from './battle'
 import {Feedback,type Cursor} from './feedback'
 import {resumePanel,closePanel,endPanel,helpPanel,confirmPanel,credits,pausePanel} from './panels'
+import {records,type Comparison} from './records'
 import {exportCard,exportSummary} from './report'
 import {SaveSlot} from './storage'
 import {formations} from './workshop'
@@ -32,6 +33,7 @@ const touchMode=()=>narrow.matches||coarse.matches
 let run=new Campaign(Math.floor(Math.random()*65536))
 let bench:Bench|undefined
 let report=''
+let comparison:Comparison|undefined
 let battle=run.battle
 let mode:Mode='loading'
 let cursor:Cursor|undefined
@@ -151,6 +153,7 @@ function setMode(next:Mode){
 }
 
 function ready(){
+  comparison=undefined
   battle=run.battle
   setMode('ready')
   hadBoss=false
@@ -175,7 +178,7 @@ function openBench(){
   if(!bench){
     const shop=pending?.shop??run.rebuild()
     if(run.stage===2)run.deploy(shop)
-    bench=new Bench(shop,trial,deploy,()=>sound.play('pick'),save)
+    bench=new Bench(shop,trial,deploy,()=>sound.play('pick'),save,records.find(run)?.opening)
   }
   setMode('workshop')
   bench.render()
@@ -380,7 +383,7 @@ function panelBack(){
   if(panel.classList.contains('resume'))return
   if(panel.classList.contains('confirm')){
     if(pending)resumePanel(pending.run,!!pending.shop,unlocked)
-    else if(mode==='result')endPanel(run)
+    else if(mode==='result')endPanel(run,comparison)
     else pausePanel(run,board instanceof SiegeBoard)
     return
   }
@@ -527,6 +530,7 @@ function tick(){
     notify('此路已空，自动换路',1100)
   }
   if(b.result!=='playing'){
+    if(run.cleared)comparison=records.finish(run)
     if(run.cleared&&!run.daily){
       unlocked=true
       try{localStorage.setItem(unlockKey,'1')}catch{/* memory only */}
@@ -551,7 +555,7 @@ function draw(t:number){
       tick()
     }
   }
-  if(mode==='result'&&t-resultTime>=660){endPanel(run);return}
+  if(mode==='result'&&t-resultTime>=660){endPanel(run,comparison);return}
   const still=mode==='ready'&&(board instanceof CanvasBoard||reduced.matches)
   const settled=mode==='trial'&&(battle.frame>=108||finishFrameTime&&t-finishFrameTime>900)
   if(!still&&!settled)requestDraw()
