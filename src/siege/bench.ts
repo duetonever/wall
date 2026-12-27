@@ -27,6 +27,7 @@ export class Bench {
   private seen=new Set<string>()
   private code=''
   private mounted=false
+  private lastSave=-1
   private catalogProgress=-1
   private get presets():Stack[]{
     return this.daily?[['bomb','magnet','bomb','spring'],['ice','bomb','magnet','heavy'],...samples.slice(0,2)]:samples
@@ -150,10 +151,10 @@ export class Bench {
       this.note='已撤销上一次修改。'
     }else if(cmd==='reset'){
       this.shop.reset()
-      this.note='已还原初始排列。'
+      this.note='已还原入坊时的排列、首发和锁定位置。'
     }else if(cmd==='first'){
       this.focus=this.shop.setFirst(s)
-      this.note='已把这垛移到最右侧。开战后按右键打出第一炮。'
+      this.note='已移到最右侧。开战后点「抽底」打出第一炮。'
     }else if(cmd==='lock'){
       this.shop.toggleLock(s)
       this.note=this.shop.protected(s)?'已保护此位置，一键调配不会借用。':'已允许其他垛借材。'
@@ -182,7 +183,10 @@ export class Bench {
     this.render()
   }
   render(){
-    this.save()
+    if(this.lastSave!==this.shop.edits){
+      this.save()
+      this.lastSave=this.shop.edits
+    }
     const {lane,col}=this.focus
     const wall=this.shop.wall
     const catalog=this.daily?dailyBook:book

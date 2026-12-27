@@ -21,12 +21,13 @@ def check(browser, origin):
     expect(page.locator("#guide")).to_be_visible()
     page.keyboard.press("Escape")
     page.close()
-    phone = browser.new_page(
+    context = browser.new_context(
         viewport={"width": 390, "height": 844},
         device_scale_factor=2,
         is_mobile=True,
         has_touch=True,
     )
+    phone = context.new_page()
     phone.on("pageerror", lambda error: errors.append(str(error)))
     phone.on("dialog", lambda dialog: dialog.accept())
     phone.goto(origin)
@@ -70,6 +71,25 @@ def check(browser, origin):
     phone.locator('[data-do="resume"]').tap()
     expect(phone.locator("#count")).to_have_text("72")
     print("Classic and 390x844 touch, reload and resume passed", field)
+    # Two real tabs share the campaign slot. A stale tab must notice the
+    # newer game even before its next write, and never roll it back.
+    other = phone.context.new_page()
+    other.on("pageerror", lambda error: errors.append(str(error)))
+    other.goto(origin + "siege.html?mode=2d")
+    other.locator('[data-do="confirm"]').tap()
+    other.locator('[data-do="new"]').tap()
+    expect(phone.locator("#saveWarning")).to_contain_text("其他页面")
+    snapshot = "localStorage.getItem('wall.siege.campaign')"
+    latest = other.evaluate(snapshot)
+    phone.bring_to_front()
+    phone.locator("#attack").tap()
+    expect(phone.locator("#saveWarning")).to_be_visible()
+    assert phone.evaluate(snapshot) == latest
+    phone.reload()
+    phone.locator('[data-do="resume"]').tap()
+    expect(phone.locator("#saveWarning")).not_to_be_visible()
+    assert phone.evaluate(snapshot) == latest
+    print("Stale tab stopped saving and reloaded the newer campaign")
     assert not errors, errors
 
 

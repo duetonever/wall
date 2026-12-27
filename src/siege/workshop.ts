@@ -4,13 +4,14 @@ import type {Stack, Wall} from './wall'
 
 export interface Slot {lane:Road; col:number; row?:number}
 export const slotKey=({lane,col}:Slot)=>lane+','+col
-type Blueprint={wall:Wall;first:Road;locks:string[]}
+export type Blueprint={wall:Wall;first:Road;locks:string[]}
 export class Workshop {
   wall:Wall
   history:Blueprint[]=[]
   edits=0
   first:Road=1
   locks:string[]=[]
+  get originalOpening(){return {lane:this.originalFirst,col:this.original[this.originalFirst].length-1}}
   get opening(){return {lane:this.first,col:this.wall[this.first].length-1}}
   protected(s:Slot){return slotKey(s)===slotKey(this.opening)||this.locks.includes(slotKey(s))}
   toggleLock(s:Slot){
@@ -20,21 +21,35 @@ export class Workshop {
   }
   setFirst(s:Slot){
     const dest={lane:s.lane,col:this.wall[s.lane].length-1}
+    const before=this.edits
     if(s.col!==dest.col)this.swap({lane:s.lane,col:s.col},dest)
-    else if(this.first!==s.lane)this.commit(this.wall)
+    if(this.first!==s.lane&&before===this.edits)this.commit(this.wall)
     this.first=s.lane
     return dest
   }
-  constructor(readonly original:Wall,readonly perks:Perk[]=[]){
+  constructor(readonly original:Wall,readonly perks:Perk[]=[],readonly originalFirst:Road=1,private originalLocks:string[]=[]){
+    this.first=originalFirst
+    this.locks=[...originalLocks]
     this.wall=structuredClone(original)
   }
   private commit(wall:Wall){
+    // Avoid filling the undo history with swaps of identical bricks.
+    if(wall!==this.wall&&JSON.stringify(wall)===JSON.stringify(this.wall))return
     this.edits++
     this.history.push({wall:this.wall,first:this.first,locks:this.locks})
     if(this.history.length>100)this.history.shift()
     this.wall=wall
   }
-  reset(){this.commit(structuredClone(this.original))}
+  reset(){
+    if(this.first===this.originalFirst&&JSON.stringify(this.locks)===JSON.stringify(this.originalLocks))
+      this.commit(structuredClone(this.original))
+    else{
+      this.commit(this.wall)
+      this.wall=structuredClone(this.original)
+    }
+    this.first=this.originalFirst
+    this.locks=[...this.originalLocks]
+  }
   undo(){
     const prev=this.history.pop()
     if(prev){this.edits++;Object.assign(this,prev)}
@@ -93,7 +108,7 @@ export class Workshop {
   }
   trial({lane,col}:Slot,formation:Formation='group',aim:Road=1,baseline=false){
     const wall=structuredClone(baseline?this.original:this.wall)
-    const from=baseline?1:lane
+    const from=baseline?this.originalFirst:lane
     const row=wall[from]
     const last=row.length-1
     if(!baseline)[row[col],row[last]]=[row[last],row[col]]

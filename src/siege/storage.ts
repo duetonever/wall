@@ -21,15 +21,20 @@ export class SaveSlot {
       this.warning='无法读取本机存档，已保留原数据。本页进度不会自动保存。'
     }
   }
+  check(){
+    if(this.warning)return
+    try{
+      if(this.storage().getItem(this.key)!==this.last)
+        this.warning='其他页面已更新进度。为保留该存档，本页已停止自动保存。'
+    }catch{
+      this.warning='本机存储不可用，本页进度不会自动保存。'
+    }
+  }
   write(snapshot:string){
+    this.check()
     if(this.warning||snapshot===this.last)return
     try{
-      const storage=this.storage()
-      if(storage.getItem(this.key)!==this.last){
-        this.warning='其他页面已更新进度。为保留该存档，本页已停止自动保存。'
-        return
-      }
-      storage.setItem(this.key,snapshot)
+      this.storage().setItem(this.key,snapshot)
       this.last=snapshot
     }catch{
       this.warning='本机存储不可用，本页进度不会自动保存。'

@@ -65,6 +65,15 @@ function warning(){
   $('saveWarning').hidden=!slot.warning
   $('saveWarning').textContent=slot.warning
 }
+function checkSave(){
+  slot.check()
+  warning()
+  if(slot.warning&&pending&&panel.open&&panel.classList.contains('resume')){
+    panel.querySelector('p')!.textContent=slot.warning+' 刷新可读取最新进度。'
+  }
+}
+window.addEventListener('storage',checkSave)
+window.addEventListener('pageshow',checkSave)
 window.addEventListener('beforeunload',event=>{
   if(live()||mode==='workshop'){
     event.preventDefault()
@@ -174,7 +183,7 @@ function trial(){
     const diff=Number((current[key]-baseline[key]).toFixed(1))
     return (diff>0?'+':'')+diff
   }
-  report=formations[formation]+' · '+laneNames[aim]+' · 对比入坊时中路首发<br>伤害 '+current.damage+'（'+delta('damage')+'） 击破 '+current.kills+'（'+delta('kills')+'） 震晕 '+current.stun+' 秒（'+delta('stun')+'）'
+  report=formations[formation]+' · '+laneNames[aim]+' · 对比入坊时'+laneNames[shop.originalFirst]+'首发<br>伤害 '+current.damage+'（'+delta('damage')+'） 击破 '+current.kills+'（'+delta('kills')+'） 震晕 '+current.stun+' 秒（'+delta('stun')+'）'
   setMode('trial')
   scrollTo(0,0)
   sound.play('break')

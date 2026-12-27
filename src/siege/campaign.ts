@@ -1,7 +1,7 @@
 import {roads,type Road} from '../core/types'
 import {Battle, type Perk} from './battle'
 import {count,expand, startingWall, supply, upgrade, type Wall} from './wall'
-import {Workshop} from './workshop'
+import {Workshop,type Blueprint} from './workshop'
 import {dailyStage,dailyWall} from './daily'
 import {stages} from './stages'
 
@@ -38,7 +38,8 @@ export class Campaign {
   // Serialize stable starting conditions, never live enemies, animations or input.
   snapshot(shop?:Workshop){
     const {stage,seed,rewards,history,checkpoint,first,locks}=this
-    const draft=shop&&{edits:shop.edits,wall:shop.wall,first:shop.first,locks:shop.locks}
+    const draft=shop&&{edits:shop.edits,wall:shop.wall,first:shop.first,locks:shop.locks,
+      undo:shop.history.slice(-12).map(({wall,first,locks})=>({wall,first,locks}))}
     // Keep the settlement separate from the retry checkpoint. Only the
     // first chapter needs an unclaimed reward or a workshop transition.
     const {wall,gate,reserve,stats,result}=this.battle
@@ -123,6 +124,13 @@ export class Campaign {
       shop.wall=draft.wall
       shop.first=draft.first
       shop.locks=draft.locks
+      if(draft.undo!==undefined){
+        valid(Array.isArray(draft.undo)&&draft.undo.length<=12)
+        shop.history=draft.undo.map(({wall,first,locks}:Blueprint)=>{
+          checkWall(wall,first,locks)
+          return {wall,first,locks}
+        })
+      }
     }
     return {run,shop}
   }
@@ -154,10 +162,8 @@ export class Campaign {
 
   rebuild(){
     if(this.stage===3){
-      const shop=new Workshop(structuredClone(this.checkpoint.wall),[...this.checkpoint.perks])
+      const shop=new Workshop(structuredClone(this.checkpoint.wall),[...this.checkpoint.perks],this.first,[...this.locks])
       shop.edits=this.edits
-      shop.first=this.first
-      shop.locks=[...this.locks]
       return shop
     }
     if(this.stage!==2||this.battle.result!=='won')throw Error('先击退第一章首领')

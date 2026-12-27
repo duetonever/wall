@@ -90,6 +90,11 @@ with sync_playwright() as pl:
     click('[data-do="resume"]')
     assert "穿甲连爆" in p.locator(".recipeTitle").inner_text()
     assert p.locator(".protected").count() == 2
+    p.keyboard.press("Control+z")
+    assert p.locator(".protected").count() == 1
+    click('[data-slot="0,0"]')
+    click('[data-action="lock"]')
+    click('[data-slot="1,6"]')
     click('[data-action="copy"]')
     assert p.locator(".collectionBook input").input_value() == "W1-重火火弹"
     p.locator(".collectionBook input").fill("W1-火重火弹")
