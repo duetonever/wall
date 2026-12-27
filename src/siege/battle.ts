@@ -4,13 +4,13 @@ import {recipe,encode} from './recipe'
 
 export type Kind='skull'|'guard'|'runner'|'ram'|'king'
 export interface Position {lane:Road; progress:number; offset:number}
-export interface Spawn extends Position {time:number; kind:Kind;shield?:boolean}
+export interface Spawn extends Position {time:number; kind:Kind;shield?:boolean; summoner?:boolean; summoned?:boolean}
 export interface Enemy extends Spawn {id:number; hp:number; stun:number; blink:number}
 export interface Input {aim:Road; depth?:number; offset?:number; fire?:boolean; combo?:boolean}
 export type Perk='shards'|'double'|'salvage'
 export interface Flight {load:Load; target:Enemy; start:number; duration:number; combo:boolean; sling?:boolean; echo?:boolean}
 export interface Effect {
-  kind:'burst'|'hit'|'blast'|'jump'|'chip'|'pierce'|'stun'|'push'|'crash'|'breach'|'block'
+  kind:'burst'|'hit'|'blast'|'jump'|'chip'|'pierce'|'stun'|'push'|'crash'|'breach'|'block'|'pull'|'freeze'
   at:Position; from?:Position; frame:number; damage?:number; fatal?:boolean
 }
 export const health={skull:1,runner:1,guard:2,ram:4,king:26}
@@ -105,7 +105,22 @@ export class Battle {
     for(const e of [...this.enemies])
       if(e.lane===at.lane && Math.abs(e.progress-at.progress)<blastRange)this.hit(e,damage,delay)
   }
+  private gather(target:Enemy,strength:number){
+    const range=.45+.15*(strength-1)
+    for(const e of this.enemies){
+      if(e===target||e.lane!==target.lane||e.kind==='king'||Math.abs(e.progress-target.progress)>=range)continue
+      const from={...e}
+      e.progress=target.progress+(e.progress-target.progress)*.22
+      this.visual('pull',e,from)
+    }
+  }
+  private freeze(e:Enemy,ticks:number){
+    e.stun=Math.max(e.stun,ticks)
+    this.visual('freeze',e)
+  }
   private strike(base:Block,target:Enemy,stun:number,delay:number){
+    if(base==='ice')this.freeze(target,72)
+    if(base==='magnet')this.gather(target,1)
     const line=this.enemies.filter(e=>e.lane===target.lane)
     line.sort((a,b)=>a===target?-1:b===target?1:Math.abs(a.progress-target.progress)-Math.abs(b.progress-target.progress))
     const hits=base==='heavy'?line.slice(0,3):base==='bomb'?line.filter(e=>Math.abs(e.progress-target.progress)<blastRange):[target]
@@ -133,6 +148,9 @@ export class Battle {
       this.visual('block',target)
       return
     }
+    if(extra.magnet)this.gather(target,extra.magnet)
+    if(extra.ice)for(const e of this.enemies)
+      if(e.lane===target.lane&&Math.abs(e.progress-target.progress)<blastRange)this.freeze(e,24*extra.ice)
     const hits=this.strike(base,target,extra.heavy,0)
     for(let i=0;i<extra.bomb;i++)this.blast(hits[i%hits.length],1,(i+1)*4)
     let at=target
@@ -184,6 +202,8 @@ export class Battle {
     if(this.result!=='playing')return
     while(this.cursor<this.schedule.length && this.schedule[this.cursor].time<=this.seconds){
       const spec=this.schedule[this.cursor++]
+      // The frost queen's reinforcements fail if she is dead or controlled.
+      if(spec.summoned&&!this.enemies.some(e=>e.summoner&&!e.stun))continue
       this.enemies.push({...spec,id:this.cursor,hp:health[spec.kind],stun:0,blink:0})
     }
     for(const f of this.flights){

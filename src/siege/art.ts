@@ -16,9 +16,9 @@ export const prizes:Record<Reward,{name:string;tag:string;desc:string}>={
   bomb:{name:'火药砖 × 4',tag:'特效砖',desc:'优先装入外垛。单投炸一片，放在底砖上方可追加爆炸。'},
   repair:{name:'工兵队',tag:'补给',desc:'追加 20 块石砖，城门恢复 1 点耐久。满墙后存入本章备用。'}
 }
-const front:Record<Block,string>={stone:'#a2bcc8',spring:'#42c397',heavy:'#e35634',bomb:'#f8a334'}
-const top:Record<Block,string>={stone:'#e4f1f4',spring:'#a2ffd1',heavy:'#ff976c',bomb:'#ffde74'}
-const side:Record<Block,string>={stone:'#6c8592',spring:'#24856b',heavy:'#ba3723',bomb:'#d97629'}
+const front:Record<Block,string>={ice:'#73dcff',magnet:'#be93f0',stone:'#a2bcc8',spring:'#42c397',heavy:'#e35634',bomb:'#f8a334'}
+const top:Record<Block,string>={ice:'#defaff',magnet:'#edd6ff',stone:'#e4f1f4',spring:'#a2ffd1',heavy:'#ff976c',bomb:'#ffde74'}
+const side:Record<Block,string>={ice:'#44839f',magnet:'#673c99',stone:'#6c8592',spring:'#24856b',heavy:'#ba3723',bomb:'#d97629'}
 function block(b:Block,x:number,y:number,s:number,r:number){
   const mark=b==='spring'?'<path d="m-12-3 25-1-23 8 22-1-21 8 21-1" fill="none" stroke="#164d44" stroke-width="3"/>'
     :b==='bomb'?'<circle cx="0" cy="3" r="8.5" fill="#3d3831"/><path d="M0-5q1-6 8-5" fill="none"/><path d="M8-11l2-4m1 6 4-2" stroke="#af3122"/><circle cx="-3" cy="0" r="2" fill="white" stroke="none"/>'

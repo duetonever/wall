@@ -35,7 +35,9 @@ export class Feedback {
     const pos=project(f.at),x=pos.x*w,y=pos.y*h
     const a=Math.min(1,age/23)
     c.globalAlpha=1-a
-    if(f.kind==='block'){
+    if(f.kind==='freeze'){
+      this.label(x,y-40-age,'冰冻','#a7edff',18)
+    }else if(f.kind==='block'){
       this.label(x,y-30-age,'格挡',gold,18)
     }else if(f.kind==='blast'){
       const r=95*Math.sqrt(a)
@@ -77,6 +79,11 @@ export class Feedback {
     c.clearRect(0,0,w,h)
     c.lineCap=c.lineJoin='round'
     for(const e of b.enemies){
+      if(e.summoner){
+        const p=project(e)
+        this.circle(p.x*w,p.y*h,58,'#aa72ea',5,.75)
+        if(e.stun)this.label(p.x*w,p.y*h-42,'召唤中断','#a7edff',17)
+      }
       if(e.kind==='king')continue
       const pt=project(e,e.kind==='ram'?2.28:e.kind==='guard'?2.43:2.09)
       const x=pt.x*w,y=Math.max(18,pt.y*h)

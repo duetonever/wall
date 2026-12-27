@@ -81,6 +81,8 @@ export class SiegeBoard {
       stone:new Pieces(scene,blockGeometry('stone'),96),
       heavy:new Pieces(scene,blockGeometry('heavy'),96),
       bomb:new Pieces(scene,blockGeometry('bomb'),96),
+      ice:new Pieces(scene,blockGeometry('ice'),96),
+      magnet:new Pieces(scene,blockGeometry('magnet'),96),
       spring:new Pieces(scene,blockGeometry('spring'),96),
     }
     this.cap=new Pieces(scene,crestGeometry(),24)

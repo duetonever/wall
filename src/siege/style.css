@@ -363,3 +363,5 @@ body.play .reports{display:flex}
 .summary summary{font-weight:700;color:var(--pine)}
 .summary .export,.export button{font-size:12px}
 .export button{border:0;background:none;text-decoration:underline;box-shadow:none;padding:6px;color:var(--pine)}
+.ice{--tint:#85dbff;--edge:#21678c;--mark:#113755}
+.magnet{--tint:#ce92f0;--edge:#673581;--mark:#3c2353}
