@@ -59,6 +59,19 @@ function switchRun(day?:number){
   if(pending)resumePanel(pending.run,!!pending.shop,unlocked)
 }
 $('modeLink').onclick=()=>switchRun(run.daily?undefined:today())
+$('todayLink').onclick=()=>switchRun(today())
+let midnight:number|undefined
+function updateDayLink(){
+  clearTimeout(midnight)
+  const link=$('todayLink')
+  link.hidden=true
+  if(!run.daily||!['workshop','ready'].includes(mode))return
+  const day=today()
+  link.hidden=run.seed===day
+  link.textContent='挑战今天 · '+dateLabel(day)+' UTC'
+  // Never replace a live challenge or an unfinished blueprint at midnight.
+  midnight=window.setTimeout(updateDayLink,(day+1)*86400000-Date.now()+100)
+}
 let pending:ReturnType<typeof Campaign.resume>|undefined
 function save(){
   slot.write(run.snapshot(bench?.shop))
@@ -143,6 +156,7 @@ function setMode(next:Mode){
   $('volley').textContent=''
   if(panel.open)closePanel()
   const stage=mode==='workshop'||mode==='trial'?3:run.stage
+  updateDayLink()
   $('modeLink').hidden=!unlocked||!['ready','workshop'].includes(mode)
   $('modeLink').textContent=run.daily?'返回四场战役':'每日挑战 · 霜冠王'
   $('steps').innerHTML=run.daily?'<div class="step current">每日挑战 · '+dateLabel(run.seed)+' UTC</div>':stageNames.map((v,i)=>`<div class="step ${i===stage?'current':i<stage?'done':''}"><i>${i<stage?icon('check'):i===2?icon('crown'):i+1}</i>${v}</div>`).join('')
@@ -483,7 +497,7 @@ window.addEventListener('keydown',e=>{
 window.addEventListener('blur',()=>{if(mode==='playing')pause();else esc()})
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden&&mode==='playing')pause()
-  if(!document.hidden)invalidate()
+  if(!document.hidden){updateDayLink();invalidate()}
 })
 
 function tick(){

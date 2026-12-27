@@ -365,7 +365,7 @@ body.play .reports{display:flex}
 .export button{border:0;background:none;text-decoration:underline;box-shadow:none;padding:6px;color:var(--pine)}
 .ice{--tint:#85dbff;--edge:#21678c;--mark:#113755}
 .magnet{--tint:#ce92f0;--edge:#673581;--mark:#3c2353}
-#modeLink{display:block;margin:12px auto 0;color:var(--pine);font-size:14px}
+#todayLink,#modeLink{display:block;margin:12px auto 0;color:var(--pine);font-size:14px}
 .inventory{flex-wrap:wrap;justify-content:flex-end}
 @media(max-width:680px){
  .inventory{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 12px}

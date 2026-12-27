@@ -193,6 +193,28 @@ with sync_playwright() as pl:
     click('[data-action="best"]')
     assert p.locator(".collectionBook input").input_value() in best
     assert p.locator(".wallLine").all_inner_texts() == before
+
+    # UTC rollover never replaces the open draft. Entering the next challenge
+    # must create a separate slot and leave the old blueprint reproducible.
+    old_url = p.url
+    old_key = "wall.siege.daily." + old_url.split("#daily-")[1]
+    old_save = p.evaluate("key => localStorage.getItem(key)", old_key)
+    assert old_save and "2026-01-01" in p.locator("#steps").inner_text()
+    assert p.locator("#todayLink").is_hidden()
+    p.clock.fast_forward(86_400_000)
+    assert p.locator(".wallLine").all_inner_texts() == before
+    assert "2026-01-02" in p.locator("#todayLink").inner_text()
+    click("#todayLink")
+    assert "2026-01-02" in p.locator("#steps").inner_text()
+    assert p.locator(".block").count() == 96
+    assert p.evaluate("key => localStorage.getItem(key)", old_key) == old_save
+    assert p.url != old_url
+    p.goto(old_url)
+    p.reload()
+    p.locator("#modal.resume").wait_for()
+    assert "挑战今天" in p.locator("#modal").inner_text()
+    click('[data-do="resume"]')
+    assert p.locator(".wallLine").all_inner_texts() == before
     click('[data-action="deploy"]')
     p.keyboard.press("KeyP")
     click('[data-do="campaign"]')
