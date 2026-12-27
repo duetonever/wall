@@ -82,7 +82,7 @@ export class Feedback {
       if(e.summoner){
         const p=project(e)
         this.circle(p.x*w,p.y*h,58,'#aa72ea',5,.75)
-        if(e.stun)this.label(p.x*w,p.y*h-42,'召唤中断','#a7edff',17)
+        if(e.stun)this.label(p.x*w,p.y*h-42,'受控中','#a7edff',17)
       }
       if(e.kind==='king')continue
       const pt=project(e,e.kind==='ram'?2.28:e.kind==='guard'?2.43:2.09)

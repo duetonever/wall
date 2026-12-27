@@ -264,3 +264,21 @@ test('盾墙挡一次普通投石，可由重砖或组合直接击破',()=>{
   for(let i=0;i<25;i++)b.tick({aim:1,combo:true})
   expect(b.stats.damage).toBe(2)
 })
+
+import {firstBattleHint} from '../src/siege/coaching'
+
+test('首战提示跟随实战操作，先抽底或先连投都能学另一招',()=>{
+  for(const combo of [true,false]){
+    const b=new Campaign().battle
+    b.tick({aim:1})
+    expect(firstBattleHint(b,true,1,false)).toContain('中路')
+    b.tick({aim:1,combo,fire:!combo})
+    expect(firstBattleHint(b,true,1,false)).toContain(combo?'按住敌阵':'点「抽底」')
+    expect(firstBattleHint(b,false,1,false)).toContain(combo?'左键':'空格')
+    b.tick({aim:1,combo:!combo,fire:combo})
+    for(let i=0;i<24;i++)b.tick({aim:1})
+    expect(firstBattleHint(b,true,1,false)).toContain('冷却')
+    b.enemies=b.enemies.filter(e=>e.lane===2)
+    expect(firstBattleHint(b,true,1,true)).toContain('拖到右路')
+  }
+})

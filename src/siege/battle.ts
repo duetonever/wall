@@ -27,6 +27,12 @@ export class Battle {
   stats={throws:0,kills:0,combos:0,explosions:0,damage:0,lost:0,breaches:0,sling:0,echoes:0,recovered:0}
   lastCombo?:{name:string;kills:number;damage:number}
   bestCombo=0
+  prevented=0
+  called=0
+  get nextSummon(){
+    for(let i=this.cursor;i<this.schedule.length;i++)
+      if(this.schedule[i].summoned)return this.schedule[i]
+  }
   volleys:string[]=[]
   breachLane?:Road
   nextCombo=0
@@ -211,9 +217,11 @@ export class Battle {
       const spec=this.schedule[this.cursor]
       // The frost queen's reinforcements fail if she is dead or controlled.
       if(spec.summoned&&!this.enemies.some(e=>e.summoner&&!e.stun)){
+        this.prevented++
         this.schedule.splice(this.cursor,1)
         continue
       }
+      if(spec.summoned)this.called++
       this.cursor++
       this.enemies.push({...spec,id:this.cursor,hp:health[spec.kind],stun:0,blink:0})
     }

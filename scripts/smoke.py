@@ -72,6 +72,7 @@ with sync_playwright() as pl:
         stage(i)
         settled = p.locator("#modal").inner_text()
         p.reload()
+        p.locator("#modal.resume").wait_for()
         assert "已获胜" in p.locator("#modal").inner_text()
         click('[data-do="resume"]')
         assert p.locator("#modal").inner_text() == settled
@@ -169,6 +170,7 @@ with sync_playwright() as pl:
     for _ in range(45):
         p.clock.fast_forward(160)
     assert "霜冠王" in p.locator("#boss").inner_text()
+    assert "路召唤" in p.locator("#boss").inner_text()
     p.keyboard.press("KeyP")
     click('[data-do="campaign"]')
     click('[data-do="resume"]')

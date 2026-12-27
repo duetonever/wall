@@ -14,6 +14,7 @@ import {resumePanel,closePanel,endPanel,helpPanel,confirmPanel,credits,pausePane
 import {exportCard,exportSummary} from './report'
 import {SaveSlot} from './storage'
 import {formations} from './workshop'
+import {firstBattleHint} from './coaching'
 import {Bench} from './bench'
 
 type Mode='loading'|'ready'|'playing'|'result'|'workshop'|'trial'
@@ -121,6 +122,7 @@ function setMode(next:Mode){
   document.body.classList.toggle('play',mode==='playing')
   $('workshop').hidden=mode!=='workshop'
   $('alert').textContent=''
+  alertUntil=0
   $('volley').textContent=''
   if(panel.open)closePanel()
   const stage=mode==='workshop'||mode==='trial'?3:run.stage
@@ -150,8 +152,7 @@ function start(){
   save()
   sound.unlock()
   sound.play('pick')
-  if(run.stage===0)notify(touchMode()?'拖动连投 · 点抽底打出组合':'按住左键连投 · 右键抽底',1800)
-  else if(run.daily)notify('第 6 秒霜冠王入场，控制可打断召唤',2200)
+  if(run.daily)notify('第 6 秒霜冠王入场，控制可打断召唤',2200)
   else if(run.stage===3)notify('重砖、火药或组合炮可直接破盾',2200)
   refresh()
 }
@@ -210,14 +211,18 @@ function refresh(){
   }
   $('boss').hidden=!king
   if(king){
-    const next=b.schedule.slice(b.arrived).find(s=>s.summoned)
-    $('boss').querySelector('b')!.textContent=king.summoner?'霜冠王'+(next?' · 召唤 '+Math.max(0,next.time-b.seconds).toFixed(1)+'s':''):'铁冠王'
+    const next=king.summoner?b.nextSummon:undefined
+    $('boss').querySelector('b')!.textContent=king.summoner?'霜冠王'+(next?' · '+laneNames[next.lane]+'召唤 '+Math.max(0,next.time-b.seconds).toFixed(1)+'s':''):'铁冠王'
     $('boss').querySelector('i')!.style.width=100*king.hp/health.king+'%'
     $('boss').querySelector('strong')!.textContent=king.hp+' / '+health.king
   }
   const key=[b.frame>>2,!!b.lastCombo,b.locked,ammo,b.reserve,s.throws,s.combos,s.kills,s.lost,b.gate,b.enemies.length,mode].join('/')
   if(previousHUD===key)return
   previousHUD=key
+  if(mode==='playing'&&now()>=alertUntil){
+    const hint=run.stage===0?firstBattleHint(b,touchMode(),lastAim.aim,held):''
+    if($('alert').textContent!==hint)$('alert').textContent=hint
+  }
   html('hp',Array.from({length:5},(_,i)=>i<b.gate?icon('shield'):'<svg class="down"><use href="#shield"/></svg>').join(''))
   $('hp').setAttribute('aria-label','耐久 '+b.gate+' / 5')
   $('count').textContent=String(preview&&bench?count(bench.shop.wall):ammo)
@@ -243,7 +248,7 @@ function refresh(){
   if(stack && !preview){
     const r=recipe(stack)
     const plus=b.perks.includes('shards')?' · 碎石阵':''
-    text=mini(stack)+`<div><strong>${r.name}</strong><em>${laneNames[from]}抽底</em><p>${r.details.join(' · ')}${plus}</p></div>`
+    text=mini(stack)+`<div><strong>${r.name}</strong><em>${laneNames[from]}取材 · ${stack.length} 砖</em><p>${r.details.join(' · ')}${plus}</p></div>`
   }else if(!preview)text='<div><strong>紧急投石索</strong><p>按住左键仍可攻击</p></div>'
   html('loadout',text)
   $('loadout').hidden=!text
@@ -259,10 +264,12 @@ function refresh(){
   const label=run.daily?'每日挑战':run.stage===2?'首领战':'第 '+(run.stage+1)+' 战'
   let caption=run.daily?'冰冻或震晕可打断召唤，磁石聚敌后引爆。':intros[run.stage]
   if(touchMode()&&run.stage===0)caption='在敌人下方按住连投，点抽底打出组合炮。'
+  if(mode==='ready'&&b.locked!==undefined&&pendingFirst===undefined)
+    caption='锁定'+laneNames[b.locked]+'取砖，仍可瞄准三路。再点路名解除。'
   if(mode==='playing'){
     const feeding=b.source(),feed=b.wall[feeding]
     const next=feed[end(feed,false)]?.at(-1)
-    const extra=perkInfo|| (touchMode()?'点抽底发射组合':'右键或空格抽底')
+    const extra=perkInfo||(b.locked!==undefined?'再点路名解除':b.cooldown?'扫射两翼':touchMode()?'点抽底发射组合':'右键或空格抽底')
     caption=ammo?((b.locked!==undefined?'锁定':'自动')+' · '+laneNames[feeding]+'连投'+(next?'「'+blockNames[next]+'」':'')+' · '+extra):'注意城门，优先击破攻城锤！'
   }
   const opening=mode==='ready'&&run.stage===3
@@ -459,9 +466,12 @@ function tick(){
   const beforeFire=b.stats.throws+b.stats.sling,beforeCombo=b.stats.combos
   const prior=b.lastCombo
   const {echoes,recovered}=b.stats
+  const {prevented,called}=b
   const cooling=b.cooldown>0
   b.tick({...lastAim,fire:held||press,combo})
   press=combo=false
+  if(b.prevented>prevented)notify('打断召唤！少来 '+(b.prevented-prevented)+' 名快兵',1700)
+  if(b.called>called)notify('援军已到 · '+(b.called-called)+' 名快兵',1150)
   if(cooling&&!b.cooldown)sound.play('ready')
   if(b.stats.echoes>echoes)sound.play('echo')
   if(b.stats.recovered>recovered)sound.play('recover')
@@ -505,7 +515,7 @@ function tick(){
 function draw(t:number){
   requestAnimationFrame(draw)
   if(mode==='loading'||mode==='workshop'||document.hidden||panel.open){last=0;return}
-  if(t>alertUntil&&$('alert').textContent)$('alert').textContent=''
+  if(alertUntil&&t>=alertUntil){alertUntil=0;$('alert').textContent='';previousHUD=''}
   const delta=Math.min(.2,Math.max(0,last?(t-last)/1000:0))
   last=t
   if(live()){

@@ -23,6 +23,7 @@ export function summary(run:Campaign){
       throws:s.throws,combos:s.combos,kills:s.kills,breaches:s.breaches
     })),
     lastRound:{seconds:+b.seconds.toFixed(2),gate:b.gate,remaining:count(b.wall),
+      summons:run.daily?{called:b.called,prevented:b.prevented}:undefined,
       combos:b.volleys,best:b.bestCombo,lossLane:b.result==='lost'?b.breachLane:undefined},
     rating:run.cleared?score(b):undefined
   }

@@ -24,6 +24,9 @@ test('召唤被冰冻打断，首领阵亡后援军不再入场',()=>{
     if(state==='dead')b.enemies=[]
     for(let i=0;i<60;i++)b.tick({aim:1})
     expect(b.enemies.some(e=>e.summoned)).toBe(state==='alive')
+    expect(b.called).toBe(state==='alive'?1:0)
+    expect(b.prevented).toBe(state==='alive'?0:1)
+    expect(b.nextSummon).toBeUndefined()
   }
 })
 test('每日种子复现八列墙和援军，兼容全部新配方码',()=>{

@@ -60,7 +60,7 @@ export function endPanel(run:Campaign){
 export function pausePanel(run:Campaign,three:boolean){
   const lifted=run.rewards.map(r=>prizes[r].name).join(' · ')
   showPanel('summary',`${badge(run.daily?'每日挑战 · 霜冠王':'第 '+(run.stage+1)+' 战 · '+stageNames[run.stage])}<h2>战斗暂停</h2>
-    <p>${three?'':'轻量 2D · '}${lifted||'按住左键连投，右键整垛抽底。'}</p>
+    <p>${three?'':'轻量 2D · '}${lifted||'按住敌阵连投，点「抽底」发射整垛。'}</p>
     <div class="pauseActions">${action('back','继续游戏',true)}${action('help','查看玩法')}${three?action('lite','切到轻量 2D'):''}${action('retry','重试本场')}${run.stage===3?action('work','重新砌墙'):''}${run.daily?action('campaign','返回战役'):action('confirm','从头再来')}</div>`)
 }
 export function resumePanel(run:Campaign,draft:boolean,unlocked:boolean){
@@ -81,8 +81,9 @@ export function helpPanel(){
     <p><b>取砖与瞄准分开</b>　每路从左端顶部连投，右端抽底。点城门上的路名或按 1 / 2 / 3 固定来源。再点一次或按 Q 恢复自动。</p>
     </div>
     <div class="reference"><div>砖块</div><div>单投 / 底砖</div><div>上层附加</div>
-    ${[['stone','石砖','单体直击','追敌碎片'],['heavy','重砖','贯穿 3 人','震晕'],['bomb','火药','范围爆炸','追加爆炸'],['spring','弹簧','击退','弹到邻路']].map(([type,name,main,extra])=>`<div><span class="sample ${type}"></span>${name}</div><div>${main}</div><div>${extra}</div>`).join('')}</div>
+    ${[['stone','石砖','单体直击','追敌碎片'],['heavy','重砖','贯穿 3 人','震晕'],['bomb','火药','范围爆炸','追加爆炸'],['spring','弹簧','击退','弹到邻路'],['ice','寒冰','冻结 1.2 秒','范围冻结'],['magnet','磁石','聚拢同路敌人','命中前聚拢']].map(([type,name,main,extra])=>`<div><span class="sample ${type}"></span>${name}</div><div>${main}</div><div>${extra}</div>`).join('')}</div>
     <div class="lessons"><p><b>保住城门</b>　蓝色盾标可挡一次普通石砖或弹簧，重砖、火药与组合炮直接破盾。骷髅撞掉一砖，攻城锤反复撞掉整垛。空路再受击会扣耐久。全墙打空后，按住左键用投石索。</p>
+    <p><b>每日挑战</b>　四战通关后解锁。首领条预告快兵来路，抽底飞行约 0.37 秒。召唤瞬间冻住或震晕霜冠王，就能阻止这批援军。</p>
     <p><b>连战四场</b>　前两战后补 40 砖、选一件奖励。备用砖在整垛耗尽时自动补入，章末清空。第三战后自由砌墙，第四战检验你的组合。</p></div>
     <div class="row"><button data-do="notices">制作与许可</button>${action('back','明白了',true)}</div>`)
   panel.querySelector('button')!.setAttribute('aria-label','关闭玩法')
