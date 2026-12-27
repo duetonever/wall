@@ -4,3 +4,4 @@ dist-siege/
 .vite/
 *.log
 .cache/
+dist-pages/

@@ -1,7 +1,7 @@
 import {$,icon,stageNames,trophy,prizes} from './art'
 import type {Campaign} from './campaign'
 import {count} from './wall'
-import notices from '../notices.txt?raw'
+import notices from './notices.txt?raw'
 
 const panel=$<HTMLDialogElement>('modal')
 export function showPanel(name:string,html:string){

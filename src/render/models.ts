@@ -5,7 +5,18 @@ import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 
 export const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z)
-const input=import.meta.glob<string>('../assets/*.glb',{query:'?inline',import:'default',eager:true})
+const input=import.meta.glob<string>([
+  '../assets/Knight.glb',
+  '../assets/Skeleton_Warrior.glb',
+  '../assets/barrel.glb',
+  '../assets/building_tower_A_red.glb',
+  '../assets/crate_long_A.glb',
+  '../assets/fence_wood_straight.glb',
+  '../assets/flag_red.glb',
+  '../assets/rock_single_A.glb',
+  '../assets/tree_single_A.glb',
+  '../assets/tree_single_B.glb'
+],{query:'?wall-gzip',import:'default',eager:true})
 const source=new Map<string,GLTF>()
 const ramp=new T.DataTexture(new Uint8Array([70,171,255]),3,1,T.RedFormat)
 ramp.minFilter=ramp.magFilter=T.NearestFilter
@@ -14,7 +25,9 @@ export async function loadModels(){
   const loader=new GLTFLoader()
   await Promise.all(Object.entries(input).map(async ([path,url])=>{
     const id=path.split('/').pop()!.split('.')[0]
-    const gltf=await loader.parseAsync(await (await fetch(url)).arrayBuffer(),'')
+    const bytes=(await fetch(url)).body!
+    const stream=url.startsWith('data:application/gzip')?bytes.pipeThrough(new DecompressionStream('gzip')):bytes
+    const gltf=await loader.parseAsync(await new Response(stream).arrayBuffer(),'')
     gltf.scene.traverse(o=>{
       if(!(o instanceof T.Mesh)) return
       o.castShadow=true
