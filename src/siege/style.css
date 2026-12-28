@@ -72,6 +72,10 @@ body.play #marks{cursor:none}
 #boss .track{width:clamp(70px,11vw,190px);background:#5e3428;flex:auto}
 #boss i{background:#ff7242}
 #boss strong{font:800 14px Arial}
+#boss .bossPhase{font-style:normal;font-size:11px;padding:2px 6px;border-radius:4px;background:#8b6420;color:#fff3cf}
+#boss.phase2{border-color:#ff6848;box-shadow:0 0 16px #e43b2866}
+#boss.phase2 .bossPhase{background:#a82d1d;color:#fff}
+#boss .bossCrack{font:900 12px Arial;padding:2px 6px;border-radius:4px;background:#f0c84f;color:#382307;animation:breachBlink .55s infinite}
 #desk{min-height:84px;padding:11px 20px 12px;gap:20px;border-top:2px solid #5a5244;background:linear-gradient(#3a3f4a,#262b34);color:var(--ink)}
 #mission{flex:1;min-width:0}
 .headline{gap:9px}
@@ -146,6 +150,11 @@ dialog.rewards{width:min(94vw,870px)}
 .reward:hover .pick,.reward:focus-visible .pick{background:var(--sun)}
 .cards .reward:hover{transform:translateY(-5px);filter:none;background:#f7ebc8}
 .footnote{font-size:14px;color:#5c4f38}
+.stageRating{display:grid;gap:3px;margin:12px 0;padding:10px 14px;border:1px solid #b8944d;border-radius:9px;background:#f3e5ba;color:#473719}
+.stageRating strong{font-size:20px;color:#185a64}
+.stageRating span{font-size:13px;font-weight:800}
+.stageRating small{font-size:12px;color:#5c4f38}
+#mission .quickWorkshop{margin-left:8px;padding:4px 8px;border-color:#c9a55a;background:#315d60;font-size:12px}
 dialog.help{width:min(93vw,620px);text-align:left}
 .row{justify-content:space-between;gap:10px}
 .help h2{font-size:30px}
@@ -375,6 +384,7 @@ pre{user-select:text;overflow:auto;max-height:49vh;font-size:12px;white-space:pr
 #resolved{background:#ffc74b}
 #remaining{font-size:13px;font-variant-numeric:tabular-nums}
 .reports{display:flex;gap:6px;justify-content:space-between;align-items:center;padding:3px 17px;background:var(--deep);color:var(--mint);font-weight:700;font-size:13px;min-height:26px}
+#alert.breachAlert{flex:1;text-align:center;padding:3px 10px;border-radius:5px;background:#b52217;color:#fff;font-weight:900;letter-spacing:.03em;box-shadow:0 0 14px #ff3c27;animation:breachBlink .42s infinite}
 #volley{color:#ffdc76;text-align:right;margin-left:auto}
 @media(max-width:680px){
   .reports{padding:5px 10px;flex-wrap:wrap;font-size:12px;min-height:47px;gap:2px}
@@ -468,6 +478,7 @@ dialog .bestLine,.recipePane .best{background:#daefe0;color:var(--pine);font-wei
 #radar .laneCol em{font:800 9px/1 "Microsoft YaHei";color:#8f9aa3;letter-spacing:.5px}
 #radar .laneCol.hot{background:#c9a55a1c}
 #radar .laneCol.hot em{color:#ffdc86}
+#radar .laneCol.breachAlert{background:linear-gradient(180deg,#ff2c1833 0%,#d7190c88 100%);box-shadow:inset 0 0 12px #ff2c18;animation:breachBlink .42s infinite}
 #radar .laneCol.holdAlert{background:linear-gradient(180deg,transparent 40%,#ff9a2e2e 100%)}
 #radar .laneCol.ramAlert{background:linear-gradient(180deg,#d8b05a14 0%,#d8b05a2e 100%)}
 #radar .mmZones{position:absolute;inset:0;pointer-events:none}
@@ -498,6 +509,7 @@ dialog .bestLine,.recipePane .best{background:#daefe0;color:var(--pine);font-wei
 #radar .mmThreats b{font:800 9px/1.2 "Microsoft YaHei";padding:1px 5px;border-radius:4px}
 #radar .mmThreats .tHold{background:#7d4f10;color:#ffe49a}
 #radar .mmThreats .tInside{background:#a62218;color:#fff}
+#radar .mmThreats .tBreach{background:#d82b1b;color:#fff;animation:breachBlink .42s infinite}
 #edgeAlerts{inset:0;overflow:hidden}
 #edgeAlerts .edge{position:absolute;top:50%;translate:0 -50%;display:flex;flex-direction:column;gap:6px;padding:10px 6px;border:1px solid #ff724266;border-radius:8px;background:linear-gradient(90deg,#8e301c88,transparent);color:#ffd6c8;font:900 13px "Microsoft YaHei";writing-mode:vertical-rl;text-orientation:upright;opacity:0;transition:opacity .15s}
 #edgeAlerts .edge.right{right:0;background:linear-gradient(270deg,#8e301c88,transparent)}

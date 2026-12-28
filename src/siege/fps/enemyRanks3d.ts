@@ -5,6 +5,7 @@ import {solid} from '../boardScene'
 import type {Battle,Enemy,Kind} from '../battle'
 import {health} from '../battle'
 import {floor,laneX,wallZ} from './fortress3d'
+import {cloneHeroAsset} from './heroAssets'
 import {upgradeToMedievalPBR,type MedievalPBR,type MedievalTextureKind} from './pbr'
 
 // ---------------------------------------------------------------------------
@@ -264,7 +265,10 @@ class Rig {
   private pick?:T.Mesh
   private arm?:T.Group
   private bands?:T.Mesh
-  private wheels?:T.Mesh[]
+  private wheels?:T.Object3D[]
+  private mantletWheels?:T.Object3D[]
+  private kingShield?:T.Object3D
+  private heroRoots=new Set<T.Object3D>()
   private lastEnemyId=-1
   private lastProgress=0
   private wheelSpin=0
@@ -277,24 +281,72 @@ class Rig {
   private barFill:T.Mesh
   private readonly kind:Kind
 
+  private attachHero(obj:T.Group){
+    obj.traverse(o=>{
+      if(o instanceof T.Mesh){
+        o.castShadow=true
+        o.receiveShadow=true
+        const mats=Array.isArray(o.material)?o.material:[o.material]
+        for(const m of mats)if(m instanceof T.MeshStandardMaterial)m.envMapIntensity=1.05
+      }
+    })
+    this.heroRoots.add(obj)
+    this.root.add(obj)
+  }
+
   constructor(kind:Kind,pbr:PbrLibrary){
     this.kind=kind
+    let needsUpgrade=true
     if(kind==='mantlet'){
-      const m=mantletModel(pbr)
-      this.arm=m.arm
-      this.root.add(m.root)
+      const heroMantlet=cloneHeroAsset('enemy_mantlet')
+      if(heroMantlet){
+        this.attachHero(heroMantlet)
+        this.mantletWheels=['wheel_l','wheel_r'].map(n=>heroMantlet.getObjectByName(n)).filter((w):w is T.Object3D=>!!w)
+        // Compact throwing arm perched behind the baked mantlet wall.
+        const arm=new T.Group()
+        const darkWood=pbrMat(pbr,'mantlet-arm-oak',0x4a3622,'wood',.88,.02)
+        const iron=pbrMat(pbr,'mantlet-arm-iron',0x6a6e70,'iron',.46,.7)
+        box(arm,darkWood,0,0,0,.15,.15,1.35)
+        const bucket=new T.Mesh(new T.SphereGeometry(.2,10,8,0,Math.PI*2,0,Math.PI/2),iron)
+        bucket.position.set(0,.05,.72)
+        bucket.rotation.x=Math.PI
+        arm.add(bucket)
+        arm.position.set(0,1.18,-.15)
+        this.arm=arm
+        this.root.add(arm)
+        needsUpgrade=false
+      }else{
+        const m=mantletModel(pbr)
+        this.arm=m.arm
+        this.root.add(m.root)
+      }
     }else if(kind==='king'||kind==='ram'){
-      this.root.add(siegeRam().clone())
-      this.bands=ramHeadBands(pbr)
-      this.root.add(this.bands)
-      this.wheels=[]
-      for(const z of [-.73,.73])for(const sign of [-1,1]){
-        const wheel=spokedWheel(pbr)
-        wheel.position.set(.68*sign,.41,z)
-        this.root.add(wheel)
-        this.wheels.push(wheel)
+      const heroRam=cloneHeroAsset('enemy_ram')
+      if(heroRam){
+        this.attachHero(heroRam)
+        this.wheels=['wheel_fl','wheel_fr','wheel_rl','wheel_rr'].map(n=>heroRam.getObjectByName(n)).filter((w):w is T.Object3D=>!!w)
+        needsUpgrade=false
+      }else{
+        this.root.add(siegeRam().clone())
+        this.bands=ramHeadBands(pbr)
+        this.root.add(this.bands)
+        this.wheels=[]
+        for(const z of [-.73,.73])for(const sign of [-1,1]){
+          const wheel=spokedWheel(pbr)
+          wheel.position.set(.68*sign,.41,z)
+          this.root.add(wheel)
+          this.wheels.push(wheel)
+        }
       }
       if(kind==='king'){
+        const heroShield=cloneHeroAsset('king_crown_shield')
+        if(heroShield){
+          heroShield.position.set(-1.55,1.48,0)
+          heroShield.rotation.set(0,-Math.PI/2,0)
+          heroShield.scale.setScalar(1.08)
+          this.kingShield=heroShield
+          this.attachHero(heroShield)
+        }
         this.iron=crown(pbr,false)
         this.frost=crown(pbr,true)
         this.root.add(this.iron,this.frost)
@@ -348,7 +400,7 @@ class Rig {
     this.barGroup.add(this.barBg,this.barFill)
     this.barGroup.visible=false
     this.root.add(this.barGroup)
-    upgradeToMedievalPBR(this.root)
+    if(needsUpgrade)upgradeToMedievalPBR(this.root)
   }
 
   pose(e:Enemy,dt:number,elapsed:number,ready:boolean,player:T.Vector3,billboardTarget:T.Vector3){
@@ -402,6 +454,16 @@ class Rig {
       const cycle=((e.attackTimer??0)%210)/210
       this.arm.rotation.x=hold?(cycle<.75?-1+cycle/.75*.4:-.6+(cycle-.75)/.25*.6):-.5
       this.root.position.y+=Math.abs(Math.sin(beat))*.02
+      if(this.mantletWheels?.length){
+        if(this.lastEnemyId!==e.id){
+          this.lastEnemyId=e.id
+          this.lastProgress=e.progress
+          this.wheelSpin=e.progress*28
+        }
+        if(!ready&&!hold&&e.stun<=0)this.wheelSpin+=(e.progress-this.lastProgress)*28
+        this.lastProgress=e.progress
+        for(const w of this.mantletWheels)w.rotation.x=this.wheelSpin
+      }
     }else{
       // Ram and king face the wall; the ram head points down -x, so turn 90 degrees.
       this.root.rotation.y=Math.PI/2+.03*Math.sin(beat*.45)
@@ -416,6 +478,10 @@ class Rig {
         if(!ready&&e.stun<=0)this.wheelSpin+=(e.progress-this.lastProgress)*28
         this.lastProgress=e.progress
         for(const w of this.wheels)w.rotation.z=this.wheelSpin
+      }
+      if(this.kingShield){
+        // Boss heavy iron shield stands intact until armor-cracked or Phase 2 shattered.
+        this.kingShield.visible=!(e.armorCrack&&e.armorCrack>0)&&!e.summoner&&e.hp>Math.floor(health.king*.6)
       }
       if(this.iron&&this.frost){
         this.iron.visible=!e.summoner
@@ -444,9 +510,14 @@ class Rig {
   }
 
   dispose(){
-    this.root.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose()})
+    const isHero=(o:T.Object3D)=>{
+      let cur:T.Object3D|null=o
+      while(cur){if(this.heroRoots.has(cur))return true; cur=cur.parent}
+      return false
+    }
+    this.root.traverse(o=>{if(o instanceof T.Mesh&&!isHero(o))o.geometry.dispose()})
     ;(this.bands?.material as T.Material|undefined)?.dispose()
-    if(this.wheels)for(const w of this.wheels)(w.material as T.Material).dispose()
+    if(this.wheels)for(const w of this.wheels)if(w instanceof T.Mesh&&!isHero(w))(w.material as T.Material).dispose()
     ;(this.barBg.material as T.Material).dispose()
     ;(this.barFill.material as T.Material).dispose()
     this.root.removeFromParent()

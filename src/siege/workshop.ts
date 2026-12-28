@@ -32,6 +32,7 @@ export class Workshop {
   locks:string[]=[]
   template:TemplateId='standard'
   elements:Record<string,Element>={}
+  quickFortify=false
   structure:WallStructure
   private originalTemplate:TemplateId
   get originalOpening(){return {lane:this.originalFirst,col:this.original[this.originalFirst].length-1}}
@@ -129,6 +130,7 @@ export class Workshop {
     this.commit(next,id,{})
   }
   setElement(coord:BrickCoord,element:Element){
+    if(this.quickFortify&&!['plain','keystone','overhang','charge'].includes(element))return false
     const section=this.structure[coord.lane]
     const cell=section?.cells[coord.col]?.[coord.row]
     if(!cell)return false
@@ -136,6 +138,7 @@ export class Workshop {
     const next={...this.elements}
     if(element==='plain')delete next[key]
     else next[key]=element
+    if(this.quickFortify&&Object.keys(next).length>6)return false
     if(cell.element===element&&JSON.stringify(next)===JSON.stringify(this.elements))return false
     this.commit(this.wall,this.template,next)
     return true

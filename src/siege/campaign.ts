@@ -100,7 +100,9 @@ export class Campaign {
     valid(Array.isArray(rewards)&&rewards.length===(daily?0:Math.min(stage,2)))
     const perks:Perk[]=[]
     for(const [i,r] of rewards.entries()){
-      valid((i===0?['spring','shards','repair']:['bomb',seed%2?'double':'salvage','repair']).includes(r))
+      const legacy=i===0?['spring','shards','repair']:['bomb',seed%2?'double':'salvage','repair']
+      const structural=i===0?['overhang_heavy','pierce_bolt','repair']:['blaze_oil','mason_kit','repair']
+      valid((structuralMode?[...structural,...legacy]:legacy).includes(r))
       if(r==='spring'||r==='bomb')upgrade(run.blueprint,r,4)
       else if(r!=='repair')perks.push(r)
     }
@@ -166,7 +168,7 @@ export class Campaign {
       checkControls(data.victory.controls)
       if(data.victory.controls)run.battle.controls=data.victory.controls
       valid(int(gate,checkpoint.gate)&&gate>0&&gate+stats.breaches===checkpoint.gate)
-      valid(int(reserve,200)&&stats.kills<=(structuralMode?fpsStages[stage]:stages[stage]).length)
+      valid(int(reserve,200)&&stats.kills<=(structuralMode?fpsStages[stage].length+4:stages[stage].length))
       valid(count(wall)+reserve+stats.throws+stats.lost+stats.combos
         <=count(checkpoint.wall)+checkpoint.reserve+stats.recovered+(structuralMode?stats.kills*2:0))
       valid(stats.recovered===(perks.includes('salvage')?Math.floor(stats.kills/6):0))
@@ -174,7 +176,7 @@ export class Campaign {
     }
     let shop:Workshop|undefined
     if(draft!==undefined){
-      valid(stage===3)
+      valid(stage===3||(structuralMode&&(stage===1||stage===2)))
       checkWall(draft.wall,draft.first,draft.locks,draft.template??template)
       valid(draft.template===undefined||templates.includes(draft.template))
       valid(draft.elements===undefined||validElements(draft.elements))
@@ -204,12 +206,26 @@ export class Campaign {
   get cleared(){return this.stage===3 && this.battle.result==='won'}
   get choices():Reward[]{
     if(this.battle.result!=='won')return []
+    if(this.structuralMode){
+      if(this.stage===0)return ['overhang_heavy','pierce_bolt','repair']
+      if(this.stage===1)return ['blaze_oil','mason_kit','repair']
+      return []
+    }
     if(this.stage===0)return ['shards','spring','repair']
     if(this.stage===1)return [this.seed%2?'double':'salvage','bomb','repair']
     return []
   }
+  private get compatibleChoices():Reward[]{
+    const choices=this.choices
+    // v1 3D checkpoints could already contain the legacy IDs. Keep accepting
+    // them programmatically while the reward panel offers only the 3D perks.
+    if(!this.structuralMode||this.battle.result!=='won')return choices
+    if(this.stage===0)return [...choices,'shards','spring']
+    if(this.stage===1)return [...choices,this.seed%2?'double':'salvage','bomb']
+    return choices
+  }
   choose(reward:Reward){
-    if(!this.choices.includes(reward))throw Error('当前没有这项奖励')
+    if(!this.compatibleChoices.includes(reward))throw Error('当前没有这项奖励')
     const wall=structuredClone(this.battle.wall)
     const perks=[...this.battle.perks]
     const repair=reward==='repair'
@@ -235,6 +251,14 @@ export class Campaign {
       shop.refreshStructure()
       return shop
     }
+    if(this.structuralMode&&(this.stage===1||this.stage===2)&&this.battle.result==='playing'){
+      const shop=new Workshop(structuredClone(this.checkpoint.wall),[...this.checkpoint.perks],this.first,[...this.locks],this.template)
+      shop.quickFortify=true
+      shop.edits=this.edits
+      shop.elements={...this.elements}
+      shop.refreshStructure()
+      return shop
+    }
     if(this.stage!==2||this.battle.result!=='won')throw Error('先击退第一章首领')
     const shop=new Workshop(expand(this.blueprint),[...this.battle.perks],1,[],this.template)
     shop.elements={...this.elements}
@@ -248,6 +272,10 @@ export class Campaign {
       this.checkpoint={wall:structuredClone(shop.wall),gate:this.battle.gate,reserve,perks:[...this.battle.perks]}
       this.stage=3
     }else if(this.stage===3){
+      this.checkpoint.wall=structuredClone(shop.wall)
+    }else if(this.structuralMode&&(this.stage===1||this.stage===2)&&this.battle.result==='playing'&&shop.quickFortify){
+      // Early workshops alter the next stage's starting wall only: no extra
+      // chapter advance, history entry, supply grant or 84-brick expansion.
       this.checkpoint.wall=structuredClone(shop.wall)
     }else throw Error('尚未进入重组阶段')
     this.template=shop.template??'standard'

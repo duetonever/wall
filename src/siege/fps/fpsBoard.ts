@@ -12,6 +12,7 @@ import {
 } from 'postprocessing'
 import {N8AOPostPass} from 'n8ao'
 import {loadModels} from '../../render/models'
+import {loadHeroAssets} from './heroAssets'
 import type {Battle, Effect, Enemy, Position} from '../battle'
 import type {Block} from '../wall'
 import type {
@@ -156,6 +157,11 @@ export class FirstPersonBoard {
   private readonly zonePlanePool: Pool
   private readonly rubblePool: Pool
   private readonly consumed = new WeakSet<Effect>()
+  private readonly pendingGroundClouds: {lane: number; centerX: number; centerZ: number; width: number; expiresAt: number}[] = []
+  private readonly mortarShells: {mesh: T.Mesh; from: T.Vector3; to: T.Vector3; age: number; duration: number}[] = []
+  private readonly shellGeo = new T.SphereGeometry(.2, 10, 8)
+  private readonly shellMat = new T.MeshStandardMaterial({color: 0x2a2726, emissive: 0xd94b14, emissiveIntensity: 1.5, roughness: .45, metalness: .65})
+  private hitstop = 0
   private readonly flatQuat = new T.Quaternion().setFromEuler(new T.Euler(-Math.PI / 2, 0, 0))
   private readonly diamondQuat = new T.Quaternion().setFromEuler(new T.Euler(0, 0, Math.PI / 4))
   private readonly tmpSize = new T.Vector3()
@@ -301,7 +307,7 @@ export class FirstPersonBoard {
     this.controls = new FpsController(this.fpsCamera, canvas)
     this.picker = new BrickPicker()
     this.viewModel = new ViewModelRenderer(this.renderer, aspect, pbr)
-    this.viewModel.scene.environment = this.env
+    this.viewModel.setEnvironment(this.env)
     this.vfx = new VfxManager(this.scene)
     this.ranks = new EnemyRanks3D(this.scene, pbr)
     this.lastPick = {hitType: 'none', aimLane: 1, aimDepth: 0, worldPoint: new T.Vector3(), distance: Infinity, withinReach: false}
@@ -313,8 +319,8 @@ export class FirstPersonBoard {
 
   /** Load shared GLB bodies and initialise Rapier WASM before the first frame. */
   async init(): Promise<void> {
-    await loadModels()
-    await initRapier()
+    await Promise.all([loadModels(), loadHeroAssets(), initRapier()])
+    this.viewModel.upgradeHeroModels()
     this.rapier = new RapierWorld(FORT_COLLIDERS)
     this.ready = true
   }
@@ -429,30 +435,72 @@ export class FirstPersonBoard {
     this.elapsed += delta
     if (viewState.quality !== this.quality) this.setQuality(viewState.quality)
 
+    // Brief visual hitstop freeze on heavy ground-crush impacts for tactile punch.
+    const simDelta = this.hitstop > 0 ? delta * .18 : delta
+    if (this.hitstop > 0) this.hitstop = Math.max(0, this.hitstop - delta)
+
     this.controls.update(delta, this.rapier)
-    this.rapier.step(delta)
-    this.vfx.update(delta)
+    this.rapier.step(simDelta)
+    this.vfx.update(simDelta)
+    this.updateMortarShells(simDelta)
     this.fortress.update(this.elapsed)
     this.ranks.player.copy(this.fpsCamera.position)
-    this.ranks.update(battle, delta, viewState.ready)
+    this.ranks.update(battle, simDelta, viewState.ready)
     this.consumeEffects(battle)
 
     this.syncStaticBricks(battle)
-    this.syncCracking(battle, viewState, delta)
+    this.syncCracking(battle, viewState, simDelta)
     this.syncHover(battle, viewState)
     this.syncDynamic()
-    this.syncRubble(battle, delta)
+    this.syncRubble(battle, simDelta)
     this.finishPools()
 
     for (const impact of this.rapier.consumeGroundImpacts()) {
-      this.vfx.emitDust(impact, .55)
+      const idx = this.pendingGroundClouds.findIndex(p => Math.abs(impact.x - p.centerX) <= Math.max(2.6, p.width))
+      if (idx >= 0) {
+        const cloud = this.pendingGroundClouds.splice(idx, 1)[0]
+        const hitPos = new T.Vector3(cloud.centerX, .35, Math.min(impact.z, cloud.centerZ))
+        this.vfx.emitCollapseCloud(hitPos, cloud.width)
+        this.vfx.emitShieldShatter(hitPos)
+        this.controls.addTrauma(.72)
+        this.hitstop = Math.max(this.hitstop, .072)
+      } else {
+        this.vfx.emitDust(impact, .55)
+      }
       this.onGroundImpact?.(impact.x)
+    }
+    // Safety flush if a cluster settles with analytic fallback without emitting a Rapier contact.
+    for (let i = this.pendingGroundClouds.length - 1; i >= 0; i--) {
+      const cloud = this.pendingGroundClouds[i]
+      if (this.elapsed < cloud.expiresAt) continue
+      this.vfx.emitCollapseCloud(new T.Vector3(cloud.centerX, .45, cloud.centerZ), cloud.width)
+      this.pendingGroundClouds.splice(i, 1)
     }
 
     this.updateCamera(delta)
     this.ranks.billboardTarget.copy(this.renderCamera.position)
     this.viewModel.update(delta, this.controls.moveSpeed)
     this.draw(delta, viewState)
+  }
+
+  private updateMortarShells(dt: number): void {
+    for (let i = this.mortarShells.length - 1; i >= 0; i--) {
+      const s = this.mortarShells[i]
+      s.age += dt
+      const t = clamp01(s.age / s.duration)
+      s.mesh.position.lerpVectors(s.from, s.to, t)
+      s.mesh.position.y += Math.sin(t * Math.PI) * 4.2
+      s.mesh.rotation.x += dt * 9
+      s.mesh.rotation.z += dt * 6
+      if (t >= 1) {
+        this.vfx.emitMortarBlast(s.to)
+        this.vfx.emitShieldShatter(s.to)
+        this.controls.addTrauma(.52)
+        this.hitstop = Math.max(this.hitstop, .055)
+        s.mesh.removeFromParent()
+        this.mortarShells.splice(i, 1)
+      }
+    }
   }
 
   private consumeEffects(battle: Battle): void {
@@ -465,13 +513,21 @@ export class FirstPersonBoard {
           if (!eff.cluster) break
           this.rapier.spawnCollapseCluster(eff.cluster, cols)
           const zone = clusterZone(eff.cluster, cols)
-          this.vfx.emitCollapseCloud(new T.Vector3(zone.centerX, .5, zone.centerZ), zone.width)
-          this.controls.addTrauma(.65)
+          // Emit initial wall-release masonry dust at wall height; defer ground crush cloud to touchdown!
+          this.vfx.emitDust(new T.Vector3(zone.centerX, 2.2, wallZ - .4), .9)
+          this.pendingGroundClouds.push({
+            lane: eff.cluster.lane,
+            centerX: zone.centerX,
+            centerZ: zone.centerZ,
+            width: zone.width,
+            expiresAt: this.elapsed + .55
+          })
+          this.controls.addTrauma(.28)
           break
         }
         case 'ballista': {
-          const to = positionToWorld(eff.at, 1.1)
-          const from = new T.Vector3(laneX[eff.at.lane], 2.1, wallZ - .4)
+          const to = positionToWorld(eff.at, 1.15)
+          const from = new T.Vector3(laneX[eff.at.lane] + (eff.at.offset ?? 0) * .35, 2.05, wallZ - .4)
           this.vfx.emitBallistaStreak(from, to)
           this.controls.addTrauma(.24)
           break
@@ -480,14 +536,33 @@ export class FirstPersonBoard {
           this.vfx.emitOilFire(positionToWorld(eff.at, .35))
           break
         case 'flame': {
-          const from = new T.Vector3(laneX[eff.at.lane], 1.5, wallZ - .5)
-          this.vfx.emitFireLance(from, new T.Vector3(0, -.06, -1))
+          const from = new T.Vector3(laneX[eff.at.lane], 1.55, wallZ - .5)
+          const to = positionToWorld(eff.at, .95)
+          const dir = to.sub(from)
+          if (dir.lengthSq() < .01) dir.set(0, -.06, -1)
+          this.vfx.emitFireLance(from, dir)
           break
         }
-        case 'mortar':
-          this.vfx.emitMortarBlast(positionToWorld(eff.at, .4))
-          this.controls.addTrauma(.5)
+        case 'mortar': {
+          const from = new T.Vector3(laneX[eff.at.lane], 2.35, wallZ - .3)
+          const to = positionToWorld(eff.at, .4)
+          this.vfx.emitMuzzlePuff(from)
+          const shell = new T.Mesh(this.shellGeo, this.shellMat)
+          shell.position.copy(from)
+          shell.castShadow = true
+          this.scene.add(shell)
+          this.mortarShells.push({mesh: shell, from, to, age: 0, duration: .38})
+          this.controls.addTrauma(.22)
           break
+        }
+        case 'phase': {
+          const pos = positionToWorld(eff.at, 1.35)
+          this.vfx.emitShieldShatter(pos)
+          this.vfx.emitCollapseCloud(pos, 1.6)
+          this.controls.addTrauma(.58)
+          this.hitstop = Math.max(this.hitstop, .07)
+          break
+        }
         case 'hit':
         case 'blast':
           this.vfx.emitDust(positionToWorld(eff.at, 1), eff.kind === 'blast' ? 1.5 : .7)
@@ -881,6 +956,9 @@ export class FirstPersonBoard {
     this.outlineMesh.removeFromParent()
     this.outlineGeo.dispose()
     ;(this.outlineMesh.material as T.Material).dispose()
+    for (const s of this.mortarShells) s.mesh.removeFromParent()
+    this.mortarShells.length = 0
+    this.shellGeo.dispose(); this.shellMat.dispose()
     this.unitBox.dispose(); this.rockGeo.dispose(); this.planeGeo.dispose()
     this.skyGeo.dispose(); this.skyMat.dispose()
     for (const material of Object.values(this.materials)) material.dispose()

@@ -29,10 +29,16 @@ export const action=(id:string,title:string,primary=false)=>`<button data-do="${
 const newDay=(run:Campaign)=>run.daily&&run.seed!==today()?action('daily','挑战今天 · '+dateLabel(today())):''
 const x=action('back',icon('cross'))
 const badge=(s:string)=>`<div class="strap"><span>${s}</span></div>`
+function stageRating(run:Campaign){
+  if(!run.structuralMode)return ''
+  const r=score(run.battle),s=r.structural!
+  const gap=r.grade==='S'?'已达最高 S 级':r.grade==='A'?`距 S 级还差 ${85-r.points} 分`:`距 A 级还差 ${65-r.points} 分`
+  return `<div class="stageRating"><strong>本关评级 ${r.grade} · ${r.points} 分</strong><span>${gap}</span><small>技巧 ${s.mastery}/35 · 防守 ${s.defense}/25 · 节砖 ${s.efficiency}/20 · 战术 ${s.tactical}/20</small></div>`
+}
 const stats=(kills:number,combos:number,explosions:number,wallCrashes?:number,breaches?:number,collapses?:number)=>`<div class="stats"><strong>击破 <b>${kills}</b></strong>${wallCrashes!==undefined?`<strong>撞墙 <b>${wallCrashes}</b></strong>`:''}${breaches!==undefined?`<strong>破门 <b>${breaches}</b></strong>`:''}${collapses!==undefined?`<strong>外塌 <b>${collapses}</b></strong>`:combos>0?`<strong>组合炮 <b>${combos}</b></strong>`:''}<strong>爆炸 <b>${explosions}</b></strong></div>`
 function lossAdvice(run:Campaign){
   const b=run.battle,s=b.stats,t=b.tacticalStats,left=count(b.wall)
-  if(t.intruders>0)return `有 ${t.intruders} 名快兵从大缺口突入马道！下次看到小地图中线红闪时，及时按 <b>R 键消耗备砖补墙</b>，或转身左键贴脸清剿。`
+  if(b.intruderBreaches>0)return `有 ${b.intruderBreaches} 名快兵从大缺口突入马道并破门！下次看到小地图中线红闪时，及时按 <b>R 键消耗备砖补墙</b>，或转身左键贴脸清剿。`
   if(s.breaches>=3){
     if(b.structuralMode && t.collapses===0)return `城门在空路被突破 ${s.breaches} 次且尚未触发「外塌倒塌」！先看左上小地图，等盾阵靠墙后对准中路<b>金色楔石</b>左键触发整排砸扁，并留意补墙。`
     return `城门被突破 ${s.breaches} 次！空路受击会直接扣耐久，及时按 <b>R 键补墙</b>封堵缺口并优先拦截攻城锤与破墙工兵。`
@@ -88,6 +94,7 @@ export function endPanel(run:Campaign,comparison?:Comparison){
       :`击破 ${s.kills} · 撞墙漏过 ${b.crashed}（折损 ${s.lost} 砖） · 补给 <b>+40 砖</b>（共 ${n+40} 砖）`
     showPanel('rewards',`${badge('第 '+(run.stage+1)+' 战 · 胜利')}<h2>挑一件战利品</h2>
       <p>${summaryLine}</p>
+      ${stageRating(run)}
       <div class="cards">${run.choices.map(r=>{
         const prize=prizes[r]
         return `<button class="reward" data-prize="${r}"><span class="seal">${prize.tag}</span>
@@ -99,6 +106,7 @@ export function endPanel(run:Campaign,comparison?:Comparison){
   if(run.stage===2){
     showPanel('summary',`${trophy('crown')}${badge('第一章 · 告捷')}<h2>铁冠王倒下了</h2>
       <p>每路扩建一垛，本局的特效砖全部归还。<br>新城墙可装 <b>84 块砖</b>${run.rewards.includes('spring')?'。':'，另有 2 块弹簧砖替换石砖。'}<br>下一步进入工坊自由设计第四场的第一炮。</p>
+      ${stageRating(run)}
       ${stats(s.kills,s.combos,s.explosions,b.crashed,undefined,b.structuralMode?b.tacticalStats.collapses:undefined)}<div class="dialogButtons">${action('work','进入自由重组工坊 '+icon('advance'),true)}</div>`)
     return
   }
@@ -106,9 +114,9 @@ export function endPanel(run:Campaign,comparison?:Comparison){
   const all=run.history.concat(s)
   const sum=(key:keyof typeof s)=>all.reduce((total,entry)=>total+entry[key],0)
   showPanel('summary',`${badge(run.daily?'每日挑战 · '+dateLabel(run.seed):'四战全胜')}<h2>${run.daily?'霜冠王':'重甲潮'} · ${rating.grade} 级</h2>
-    <p>末战 ${rating.points} 分 · 单炮最高 <b>${b.bestCombo} 击破</b> · ${b.seconds.toFixed(1)} 秒<br>城门耐久 ${b.gate} / 5 · 余砖 ${rating.remaining} 块</p>
+    <p>${run.structuralMode?`末战 ${rating.points} 分 · ${b.seconds.toFixed(1)} 秒 · 技巧击破 ${b.tacticalStats.weaponKills+b.tacticalStats.crushed}`:`末战 ${rating.points} 分 · 单炮最高 <b>${b.bestCombo} 击破</b> · ${b.seconds.toFixed(1)} 秒`}<br>城门耐久 ${b.gate} / 5 · 余砖 ${rating.remaining} 块</p>
     ${bestLine(run,comparison)}
-    <details><summary>评分明细</summary><p>组合炮 ${rating.volley} / 40 · 防守 ${rating.defense} / 20 · 余砖 ${rating.efficiency} / 20 · 速度 ${rating.speed} / 20<br>85 分达 S，65 分达 A。试试把最强一炮留给成队的重甲。</p></details>
+    <details><summary>评分明细</summary>${rating.structural?`<p>技巧 ${rating.structural.mastery} / 35 · 防守 ${rating.structural.defense} / 25 · 节砖 ${rating.structural.efficiency} / 20 · 战术 ${rating.structural.tactical} / 20<br>85 分达 S，65 分达 A。外塌压杀、重武击破、零突入与及时补墙都会提高评级。</p>`:`<p>组合炮 ${rating.volley} / 40 · 防守 ${rating.defense} / 20 · 余砖 ${rating.efficiency} / 20 · 速度 ${rating.speed} / 20<br>85 分达 S，65 分达 A。试试把最强一炮留给成队的重甲。</p>`}</details>
     ${stats(sum('kills'),sum('combos'),sum('explosions'))}
     <div class="collection">${run.rewards.map(r=>`<span class="seal">${prizes[r].name}</span>`).join('')}</div>
     <div class="dialogButtons">${newDay(run)}${action('work',run.daily?'重组再战':'重组再战第四场')}${run.daily?action('campaign','返回战役'):action('daily','每日挑战')}${action('card','保存战绩图')}${action('confirm','再来一局',true)}</div>${exportLink}`)

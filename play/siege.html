@@ -6,12 +6,12 @@
 <meta name="theme-color" content="#fff4d8">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%2320252d'/%3E%3Cpath fill='%23d8b05a' d='M12 22h8v8h8v-8h8v8h8v-8h8v30H12z'/%3E%3Cpath fill='%23ec5637' d='M31 8l18 6-18 6z'/%3E%3C/svg%3E" />
 <title>拆东墙 · 砖雨围城 · 四场试玩</title>
-  <script type="module" crossorigin src="./assets/siege-DD9xsG-o.js"></script>
-  <link rel="modulepreload" crossorigin href="./assets/vendor-three-CRky3qOn.js">
-  <link rel="modulepreload" crossorigin href="./assets/vendor-postfx-B9YQZ-mr.js">
+  <script type="module" crossorigin src="./assets/siege-CjguPVGF.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/vendor-three-DMMKBfR3.js">
+  <link rel="modulepreload" crossorigin href="./assets/vendor-postfx-B44KZYHZ.js">
   <link rel="modulepreload" crossorigin href="./assets/vendor-rapier-OnF19VgH.js">
-  <link rel="modulepreload" crossorigin href="./assets/vendor-three-ext-BSvajHWH.js">
-  <link rel="stylesheet" crossorigin href="./assets/siege-B8tjHLod.css">
+  <link rel="modulepreload" crossorigin href="./assets/vendor-three-ext-DdkR8RPg.js">
+  <link rel="stylesheet" crossorigin href="./assets/siege-B9_6CDNY.css">
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
@@ -44,6 +44,7 @@
     <nav id="steps" aria-label="战役进度"></nav>
     <div class="tools">
       <button id="sound" class="square" aria-label="静音"><svg><use href="#soundOn"/></svg></button>
+      <button id="blueprint" title="查看当前城墙结构蓝图（B）">蓝图</button>
       <button id="guide"><svg><use href="#book"/></svg>玩法</button>
       <button id="pause" class="square" aria-label="暂停与菜单" title="暂停与菜单（Esc）"><svg><use href="#pauseIcon"/></svg></button>
       <select id="quality" aria-label="画质挡位" title="画质挡位"><option value="high">高</option><option value="medium">中</option><option value="low">低</option></select>
@@ -59,17 +60,44 @@
     </div>
     <div id="field">
       <canvas id="world" aria-label="三路城堡与来敌"></canvas>
-      <canvas id="marks" aria-label="按住左键瞄准连投，右键抽底，空格向瞄准路投出组合"></canvas>
+      <canvas id="marks" aria-label="左键撬砖或清内鬼，右键或 F 发射缺口重武"></canvas>
       <div id="lanes"></div>
-      <div id="boss" hidden><svg><use href="#crown"/></svg><b>铁冠王</b><div class="track"><i></i></div><strong></strong></div>
+      <div id="boss" hidden><svg><use href="#crown"/></svg><b>铁冠王</b><em class="bossPhase" hidden>一阶段·举盾减伤</em><div class="track"><i></i></div><strong></strong><span class="bossCrack" hidden>破甲 ×1.5</span></div>
       <div id="boot"><svg><use href="#keep"/></svg><span>正在砌墙…</span></div>
-      <div id="radar" aria-hidden="true"><header><span>三路来袭雷达</span></header><div class="sweep"></div><div class="ring"></div><div class="arcs"><i data-lane="0"></i><i data-lane="1"></i><i data-lane="2"></i></div><div class="blips"></div></div>
+      <div id="radar" aria-label="三路战术小地图">
+        <header><span>三路战术图 · M</span></header>
+        <div class="mmMap">
+          <div class="mmField"></div>
+          <div class="mmZones"></div>
+          <div class="mmWalls"></div>
+          <div class="mmRampart"><i class="mmPlayer"><b></b></i></div>
+          <div class="blips"></div>
+        </div>
+        <div class="mmThreats"></div>
+      </div>
       <div id="edgeAlerts" aria-live="polite"><span class="edge left" data-side="left"></span><span class="edge right" data-side="right"></span></div>
       <div id="crosshair" class="safe" aria-hidden="true"><i></i><i></i><i></i><i></i><b></b></div>
+      <div id="hitmarker" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
       <div id="crosshairHint" role="status"></div>
-      <div id="tacticalBadge" hidden><b>战术俯视</b><span>三路压力总览 · 松开 Tab 返回马道</span></div>
+      <div id="coachBanner" role="status" hidden><span class="coachText"></span><button type="button" id="coachSkip" aria-label="关闭引导">×</button></div>
+      <div id="tacticalBadge" hidden><b>战术俯视</b><span class="sep">|</span><span>三路压力总览 · 再按或松开 Tab 返回马道</span></div>
       <div id="slowmoBar" aria-label="战术慢放能量"><span>慢放</span><div class="track"><i></i></div></div>
-      <div id="lockPrompt"><svg><use href="#aim"/></svg><b>点击画面进入第一人称马道守防</b><span>WASD 巡防 · 左键撬砖 · 右键重武 · 按住 Tab 战术俯视</span></div>
+      <div id="lockPrompt"><svg><use href="#aim"/></svg><b>点击画面进入第一人称马道守防</b><span>WASD 巡防 · Shift 疾跑 · 左键撬砖 · 右键重武 · C 探头 · Q 慢放</span></div>
+      <div id="onboarding" hidden role="region" aria-label="新手入门引导">
+        <div class="obCard">
+          <div class="obTag">第一人称 3D 战术守城</div>
+          <h2>三步上手《拆东墙》</h2>
+          <ol>
+            <li><strong>看敌情</strong><span>左上角<b>三路战术图</b>自上而下显示敌军逼近；四根石墩设有<b>瞭望观察窗</b>，按 <kbd>C</kbd> 越墙探头、<kbd>Tab</kbd> 俯视全局。</span></li>
+            <li><strong>拆墙砸敌</strong><span>对准城墙上发光的<b>金色楔石</b>按左键，引发墙体<b>外塌</b>砸扁墙脚盾阵。</span></li>
+            <li><strong>开孔架重武</strong><span>撬出枪眼/豁口自动解锁<b>床弩 · 滚油 · 喷火 · 臼炮</b>，右键或 <kbd>F</kbd> 开火，缺口过大按 <kbd>R</kbd> 补墙。</span></li>
+          </ol>
+          <div class="obActions">
+            <button type="button" id="obSkip">跳过引导，直接开战</button>
+            <button type="button" id="obStart" class="primary">开始新兵演练 »</button>
+          </div>
+        </div>
+      </div>
     </div>
     <div class="reports"><div id="alert" role="status"></div><div id="volley" role="status"></div></div>
     <div id="desk">
@@ -86,14 +114,17 @@
     </div>
   </section>
   <aside id="shortcuts">
-    <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>马道/塔楼巡防</span></div>
-    <div><svg><use href="#left"/></svg><span><b>左键</b> 撬砖/连投</span></div>
-    <div><svg><use href="#right"/></svg><span><b>右键 / F</b> 缺口重武</span></div>
-    <div><kbd>1</kbd>–<kbd>5</kbd><span>切道具</span></div>
-    <div><kbd>C</kbd><span>探头</span></div>
+    <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>巡防</span></div>
+    <div><kbd>Shift</kbd><span>疾跑</span></div>
+    <div><svg><use href="#left"/></svg><span><b>左键</b> 撬砖/清内鬼</span></div>
+    <div><svg><use href="#right"/></svg><span><b>右键/F</b> 缺口重武</span></div>
+    <div><kbd>1</kbd>–<kbd>5</kbd><span>道具</span></div>
+    <div><kbd>C</kbd><span>登垛探头</span></div>
     <div><kbd>R</kbd><span>补墙</span></div>
-    <div><kbd>Shift</kbd><span>慢放</span></div>
-    <div><kbd>Tab</kbd><span>战术俯视</span></div>
+    <div><kbd>Q</kbd><span>慢放</span></div>
+    <div><kbd>Tab</kbd><span>俯视</span></div>
+    <div><kbd>M</kbd><span>小地图</span></div>
+    <div><kbd>B</kbd><span>蓝图</span></div>
   </aside>
   <section id="workshop" hidden></section>
   <button id="todayLink" hidden></button>

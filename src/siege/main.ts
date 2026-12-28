@@ -2,13 +2,13 @@ import './style.css'
 import {Sound,lanePan} from '../audio/sound'
 import {roads,type Road} from '../core/types'
 import {FirstPersonBoard} from './fps/fpsBoard'
-import {FpsHud} from './fps/hud'
+import {FpsHud,preIntrusionLanes} from './fps/hud'
 import {today,dateLabel,interruption} from './daily'
 import {Campaign, type Reward} from './campaign'
 import {$,stageNames,icon,mini,intros,laneNames,prizes} from './art'
 import {count,end,size} from './wall'
 import {recipe,blockNames} from './recipe'
-import {hz,health,type Input} from './battle'
+import {hz,type Input} from './battle'
 import {resumePanel,closePanel,endPanel,helpPanel,confirmPanel,credits,pausePanel,dailyTeaserPanel,blueprintPanel} from './panels'
 import {records,type Comparison} from './records'
 import {exportCard,exportSummary} from './report'
@@ -186,6 +186,7 @@ function setMode(next:Mode){
   document.body.classList.toggle('play',mode==='playing')
   $('workshop').hidden=mode!=='workshop'
   $('alert').textContent=''
+  $('alert').classList.remove('breachAlert')
   alertUntil=0
   $('volley').textContent=''
   if(panel.open)closePanel()
@@ -251,7 +252,7 @@ function start(withTutorial=false){
 function openBench(){
   if(!bench){
     const shop=pending?.shop??run.rebuild()
-    if(run.stage===2)run.deploy(shop)
+    if(run.stage===2&&run.battle.result==='won')run.deploy(shop)
     bench=new Bench(shop,trial,deploy,()=>sound.play('pick'),save,records.find(run)?.opening)
   }
   setMode('workshop')
@@ -299,33 +300,25 @@ function refresh(){
   const b=battle,s=b.stats,ammo=count(b.wall),preview=mode==='trial'
   const king=b.enemies.find(e=>e.kind==='king')
   if(king&&!hadBoss){
-    notify(king.summoner?'霜冠王登场 · 每 4 秒召唤快兵！':'铁冠王登场 · 集火中路！',1850)
+    notify(king.summoner?'霜冠王登场 · 每 4 秒召唤快兵！':'铁冠王举盾登场 · 外塌或臼炮破甲后集火！',2100)
     hadBoss=true
     sound.play('blast')
   }
-  $('boss').hidden=!king
-  if(king){
-    const next=king.summoner?b.nextSummon:undefined
-    const name=king.summoner?'霜冠王'+(next?' · '+laneNames[next.lane]+'召唤 '+Math.max(0,next.time-b.seconds).toFixed(1)+'s':''):'铁冠王'
-    const title=$('boss').querySelector('b')!
-    const life=$('boss').querySelector('strong')!
-    const hp=king.hp+' / '+health.king
-    if(title.textContent!==name)title.textContent=name
-    if(life.textContent!==hp){
-      $('boss').querySelector('i')!.style.width=100*king.hp/health.king+'%'
-      life.textContent=hp
-    }
-  }
+  fpsHud.updateBoss(b)
   const key=[b.frame>>2,!!b.lastCombo,b.locked,ammo,b.reserve,s.throws,s.combos,s.kills,b.crashed,s.lost,b.gate,b.enemies.length,mode,now()<readyFlashUntil].join('/')
   if(previousHUD===key)return
   previousHUD=key
-  if(mode==='playing'&&now()>=alertUntil){
+  const intrusionLane=preIntrusionLanes(b)[0]
+  $('alert').classList.toggle('breachAlert',mode==='playing'&&intrusionLane!==undefined)
+  if(mode==='playing'&&intrusionLane!==undefined){
+    $('alert').textContent=`警告：${laneNames[intrusionLane]}有大破口，快兵即将穿入！按 R 补墙`
+  }else if(mode==='playing'&&now()>=alertUntil){
     const hint=threatHint(b)
     if($('alert').textContent!==hint)$('alert').textContent=hint
   }else if(mode==='ready'&&now()>=alertUntil&&!$('alert').textContent){
     $('alert').textContent=run.stage===0
       ?(!$('onboarding').hidden?'点击「开始新兵演练」或直接开战':'点「开始迎战」或点击城墙开战')
-      :'查看新城墙，准备好后点「开战」'
+      :'查看新城墙，可进入战前快捷工坊，准备好后点「开战」'
   }
   html('hp',Array.from({length:5},(_,i)=>i<b.gate?icon('shield'):'<svg class="down"><use href="#shield"/></svg>').join(''))
   $('hp').setAttribute('aria-label','耐久 '+b.gate+' / 5')
@@ -390,6 +383,8 @@ function refresh(){
     const extra=perkInfo?perkInfo+' · '+weaponText:weaponText
     caption=ammo?`${laneNames[lastAim.aim]} · ${extra} · 左键撬砖 · 右键/F 重武 · R 补墙`:'注意城门，优先击破攻城锤与破墙工兵！'
   }
+  if(mode==='ready'&&run.structuralMode&&!run.daily&&(run.stage===1||run.stage===2))
+    caption+=' <button class="quickWorkshop" data-quick-workshop>进入战前快捷工坊</button>'
   html('mission',`<div class="headline"><span class="seal ${run.stage===2?'red':''}">${label}</span><strong>${run.daily?'霜冠王':stageNames[run.stage]}</strong></div><p>${caption}</p>`)
   if(mode!=='playing'){
     attack.classList.remove('waiting','readyPop')
@@ -575,6 +570,7 @@ $('mission').onclick=e=>{
     const king=battle.enemies.find(en=>en.kind==='king')
     if(king&&!battle.cooldown)queuedAim={aim:king.lane,depth:king.progress,targetKing:true}
   }
+  if(mode==='ready'&&el.closest('[data-quick-workshop]')){openBench();return}
   if(mode==='ready'&&run.stage===3&&el.closest('[data-opening]')){
     start()
     lastAim={aim:1,depth:1}
@@ -614,7 +610,7 @@ panel.onclick=e=>{
     save()
     ready()
     sound.play('win')
-    notify('已装备「'+prizes[reward].name+'」 · 查看新墙后点「开战」',2800)
+    notify('已装备「'+prizes[reward].name+'」 · 可进入战前快捷工坊，或直接开战',2800)
     return
   }
   const cmd=button.dataset.do??''
@@ -833,7 +829,7 @@ function draw(t:number){
       board.controls.addTrauma(.75)
       sound.play('phase',pan)
       fpsHud.triggerHitmarker('crit')
-      notify('铁冠王护甲碎裂！趁震晕集火输出！',2000)
+      notify('铁冠王进入二阶段：狂暴加速，两翼快兵来袭！',2200)
       if(!reduced.matches&&mode==='playing')hitstopUntil=Math.max(hitstopUntil,t+42)
     }
     if(effect.kind==='pierce'&&t-lastAuto>65){sound.play('heavy',pan);fpsHud.triggerHitmarker('crit');lastAuto=t}

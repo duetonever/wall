@@ -6,7 +6,7 @@ import {count,startingWall,expand} from '../src/siege/wall'
 import {fpsStages,stages,stageTemplates} from '../src/siege/stages'
 import {detectGaps,hasBreachRisk} from '../src/siege/structure'
 import {roads,type Road} from '../src/core/types'
-import type {BrickCoord,WeaponId} from '../src/siege/contracts'
+import {WEAPON_SPECS,type BrickCoord,type WeaponId} from '../src/siege/contracts'
 
 type Policy=(b:Battle)=>Input
 function play(b:Battle,input:Policy){
@@ -207,9 +207,11 @@ function urgentAim(b:Battle):Road {
   return ranked[0]?.lane??1
 }
 
-type FpsPolicyName='mixed'|'throwOnly'|'collapseGreedy'|'collapseAll'|'breachOnly'|'delayedFP'
+type FpsPolicyName='idle'|'mixed'|'throwOnly'|'ballistaOnly'|'collapseGreedy'|'collapseAll'|'breachOnly'|'delayedFP'
 
 const fpsPolicies:Record<FpsPolicyName,()=>Policy>={
+  idle:()=>()=>({aim:1}),
+
   mixed:()=>b=>{
     const aim=urgentAim(b)
     const input:Input={aim}
@@ -267,6 +269,22 @@ const fpsPolicies:Record<FpsPolicyName,()=>Policy>={
       if(b.frame%30===0)aim=urgentAim(b)
       return {aim,depth:.65,fire:true,combo:b.enemies.length>=3 && !b.cooldown}
     }
+  },
+
+  ballistaOnly:()=>b=>{
+    const input:Input={aim:urgentAim(b)}
+    for(const lane of roads){
+      if(!b.enemies.some(e=>e.lane===lane&&e.phase!=='inside'))continue
+      const ready=b.getGapWeapons(lane).some(w=>w.weapon==='ballista'&&w.unlocked)&&
+        b.frame>=b.weaponReady.ballista&&b.reserve>=WEAPON_SPECS.ballista.reserveCost
+      if(ready){input.weapon={lane,id:'ballista'};return input}
+    }
+    for(const lane of roads){
+      if(!b.enemies.some(e=>e.lane===lane&&e.phase!=='inside'))continue
+      const pull=findLoopholePull(b,lane)
+      if(pull){input.pull=pull;input.pullAim=lane;return input}
+    }
+    return input
   },
 
   collapseGreedy:()=>b=>{
@@ -371,7 +389,7 @@ interface FpsStageMetrics {
 
 function runFpsSuite(){
   const rows:FpsStageMetrics[]=[]
-  const names:FpsPolicyName[]=['mixed','throwOnly','collapseGreedy','collapseAll','breachOnly','delayedFP']
+  const names:FpsPolicyName[]=['idle','mixed','throwOnly','ballistaOnly','collapseGreedy','collapseAll','breachOnly','delayedFP']
   for(const name of names){
     for(let stage=0;stage<fpsStages.length;stage++){
       const wall=stage===3?expand(startingWall()):startingWall()
@@ -410,17 +428,26 @@ function runFpsSuite(){
   const summaryTable=names.map(p=>({policy:p,...scorePolicy(p),crushed:byPolicy(p).reduce((s,r)=>s+r.crushed,0),weaponKills:byPolicy(p).reduce((s,r)=>s+r.weaponKills,0)}))
   console.table(summaryTable)
 
+  const idle=scorePolicy('idle')
   const mixed=scorePolicy('mixed')
   const throwOnly=scorePolicy('throwOnly')
+  const ballistaOnly=scorePolicy('ballistaOnly')
   const delayedFP=scorePolicy('delayedFP')
   const greedy=scorePolicy('collapseGreedy')
   const all=scorePolicy('collapseAll')
   const breach=scorePolicy('breachOnly')
 
   const assert=(ok:boolean,msg:string)=>{if(!ok)throw new Error(`FPS balance assertion failed: ${msg}`)}
+  assert(idle.wins===0,`idle must LOSE all stages (got ${idle.wins}/4)`)
   assert(throwOnly.wins===0,`throwOnly must LOSE all stages in 3D structuralMode (got ${throwOnly.wins}/4)`)
+  assert(byPolicy('ballistaOnly').filter(r=>r.stage>=3).every(r=>r.result==='lost'),
+    `ballistaOnly must struggle/lose on S3-S4 (got ${ballistaOnly.wins}/4 total wins)`)
   assert(mixed.wins===4,`mixed must win all 4 fpsStages (got ${mixed.wins}/4)`)
   assert(delayedFP.wins===4,`delayedFP must win all 4 fpsStages (got ${delayedFP.wins}/4)`)
+  for(const policy of ['mixed','delayedFP'] as const){
+    const durations=byPolicy(policy).map(r=>r.seconds)
+    assert(durations.every(s=>s>=50&&s<=75),`${policy} wins must last 50-75s (got ${durations.join('/')})`)
+  }
   const mixedCrushed=byPolicy('mixed').reduce((s,r)=>s+r.crushed,0)
   assert(mixedCrushed>0,`mixed must get collapse kills (got crushed=${mixedCrushed})`)
   assert(all.wins<mixed.wins || all.totalGate<mixed.totalGate,

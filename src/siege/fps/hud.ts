@@ -1,6 +1,6 @@
 import type {Road} from '../../core/types'
 import {roads} from '../../core/types'
-import type {Battle, Enemy} from '../battle'
+import {health, type Battle, type Enemy} from '../battle'
 import {ELEMENT_NAMES, WEAPON_SPECS, type FpsTool, type WeaponId} from '../contracts'
 import {hasBreachRisk} from '../structure'
 import type {PickResult} from './brickPicker'
@@ -42,6 +42,16 @@ export function minimapEnemyY(progress: number, phase?: Enemy['phase'], insidePr
 export function minimapEnemyX(lane: Road, offset = 0): number {
   const laneCenter = (lane + .5) / 3 * 100
   return Math.max(5, Math.min(95, laneCenter + offset * 4.5))
+}
+
+/** Runners in this band are within the final ~3.5 s tactical reaction window. */
+export function preIntrusionLanes(battle: Battle): Road[] {
+  if (!battle.structuralMode) return []
+  return roads.filter(lane =>
+    hasBreachRisk(battle.structure[lane]) &&
+    battle.enemies.some(e => e.kind === 'runner' && e.hp > 0 && e.phase !== 'inside' &&
+      e.lane === lane && e.progress >= .45 && e.progress < .96)
+  )
 }
 
 /**
@@ -172,6 +182,34 @@ export class FpsHud {
     el.className = `show ${kind}`
   }
 
+  updateBoss(battle: Battle): void {
+    const root = this.doc.querySelector<HTMLElement>('#boss')
+    if (!root) return
+    const king = battle.enemies.find(e => e.kind === 'king' && e.hp > 0)
+    this.setHidden(root, !king)
+    if (!king) return
+    const next = king.summoner ? battle.nextSummon : undefined
+    const title = root.querySelector<HTMLElement>('b')
+    const life = root.querySelector<HTMLElement>('strong')
+    const fill = root.querySelector<HTMLElement>('.track i')
+    if (title) title.textContent = (king.summoner ? '霜冠王' : '铁冠王') +
+      (next ? ` · ${LANE_NAMES[next.lane]}召唤 ${Math.max(0, next.time - battle.seconds).toFixed(1)}s` : '')
+    if (life) life.textContent = `${Math.max(0, king.hp)} / ${health.king}`
+    if (fill) fill.style.width = `${Math.max(0, Math.min(100, king.hp / health.king * 100))}%`
+    root.classList.toggle('phase2', battle.structuralMode && battle.bossPhase2)
+    const phase = root.querySelector<HTMLElement>('.bossPhase')
+    if (phase) {
+      this.setHidden(phase, !battle.structuralMode)
+      this.setText(phase, battle.bossPhase2 ? '二阶段·狂暴破门' : '一阶段·举盾减伤')
+    }
+    const crack = root.querySelector<HTMLElement>('.bossCrack')
+    if (crack) {
+      const ticks = battle.structuralMode ? king.armorCrack ?? 0 : 0
+      this.setHidden(crack, ticks <= 0)
+      this.setText(crack, `破甲 ×1.5 (${(ticks / 60).toFixed(1)}s)`)
+    }
+  }
+
   update(battle: Battle, pick: PickResult, state: FpsHudState): void {
     const hideCrosshair = state.tacticalMode || !!state.modalOpen || !!state.introOverview
     this.setHidden(this.crosshair, hideCrosshair)
@@ -240,7 +278,7 @@ export class FpsHud {
     if (remaining > 0) {
       this.setText(btn, `${labels[chosen.weapon]} ${(remaining / 60).toFixed(1)}s`)
       btn.classList.toggle('waiting', true)
-      btn.style.setProperty('--cool', `${Math.round((1 - remaining / spec.cooldownTicks) * 100)}%`)
+      btn.style.setProperty('--cool', `${Math.round((1 - remaining / battle.weaponCooldown(chosen.weapon)) * 100)}%`)
       btn.disabled = true
     } else {
       this.setText(btn, labels[chosen.weapon])
@@ -328,11 +366,12 @@ export class FpsHud {
     this.lastRadar = now
 
     // Lane highlight columns
+    const breachWarnings = new Set(preIntrusionLanes(battle))
     const laneHtml = roads.map(lane => {
       const holdGuards = battle.enemies.filter(e => e.lane === lane && e.kind === 'guard' && e.phase === 'hold' && e.hp > 0).length
       const hasRam = battle.enemies.some(e => e.lane === lane && e.kind === 'ram' && e.hp > 0)
       const hot = lane === state.aimLane ? 'hot' : ''
-      const alert = holdGuards >= 2 ? 'holdAlert' : hasRam ? 'ramAlert' : ''
+      const alert = breachWarnings.has(lane) ? 'breachAlert' : holdGuards >= 2 ? 'holdAlert' : hasRam ? 'ramAlert' : ''
       return `<i class="laneCol ${hot} ${alert}" data-lane="${lane}"><em>${LANE_NAMES[lane]}</em></i>`
     }).join('')
     this.setHtml(this.minimapField, laneHtml)
@@ -390,6 +429,7 @@ export class FpsHud {
       const guards = battle.enemies.filter(e => e.lane === lane && e.kind === 'guard' && e.phase === 'hold' && e.hp > 0).length
       const inside = battle.enemies.some(e => e.lane === lane && e.phase === 'inside' && e.hp > 0)
       if (inside) threats.push(`<b class="tInside">${LANE_NAMES[lane]}突入!</b>`)
+      else if (breachWarnings.has(lane)) threats.push(`<b class="tBreach">${LANE_NAMES[lane]}破口快兵!</b>`)
       else if (guards >= 2) threats.push(`<b class="tHold">${LANE_NAMES[lane]}盾阵×${guards}</b>`)
     }
     this.setHtml(this.minimapThreats, threats.join(''))
@@ -434,11 +474,10 @@ export class FpsHud {
         continue
       }
       const status = byId.get(tool)
-      const spec = WEAPON_SPECS[tool]
       const unlocked = !!status?.unlocked
       const remaining = battle.weaponReady[tool] - battle.frame
       const cooling = remaining > 0
-      const pct = cooling ? Math.ceil(remaining / spec.cooldownTicks * 100) : 0
+      const pct = cooling ? Math.ceil(remaining / battle.weaponCooldown(tool) * 100) : 0
 
       let classes = 'slot'
       if (!unlocked) classes += ' locked'

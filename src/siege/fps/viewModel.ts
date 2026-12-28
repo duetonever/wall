@@ -1,5 +1,6 @@
 import * as T from 'three'
 import type {FpsTool} from '../contracts'
+import {cloneHeroAsset, type HeroAssetName} from './heroAssets'
 import {getDefaultMedievalPBR, type MedievalPBR, type MedievalTextureSet} from './pbr'
 
 interface Materials {
@@ -27,8 +28,13 @@ export class ViewModelRenderer {
   private readonly tools = new Map<FpsTool, T.Group>()
   private readonly materials: Materials
   private readonly ownedMaterials = new Set<T.Material>()
+  private readonly ownedGeometries = new Set<T.BufferGeometry>()
+  private readonly heroMaterials: T.MeshStandardMaterial[] = []
   private ballistaBolt?: T.Object3D
   private fireLanceMatch?: T.Object3D
+  private mortarFuse?: T.Object3D
+  private oilMaterial?: T.MeshStandardMaterial
+  private matchMaterial?: T.MeshStandardMaterial
   private action = ''
   private actionTime = 0
   private switchAmount = 1
@@ -43,15 +49,16 @@ export class ViewModelRenderer {
     this.camera = new T.PerspectiveCamera(62, aspect ?? width / Math.max(1, height), .02, 10)
     this.camera.position.set(0, 0, 0)
     this.scene.add(this.root)
-    this.scene.add(new T.HemisphereLight(0xc2d0e4, 0x5c4632, 1.85))
-    const key = new T.DirectionalLight(0xffdca8, 3.0)
-    key.position.set(-1.5, 2.5, 3.0)
+    // Match the fortress dusk lighting palette so baked metallic/wood hero GLBs sit naturally in the world.
+    this.scene.add(new T.HemisphereLight(0x8baad9, 0x4d3b2c, 1.55))
+    const key = new T.DirectionalLight(0xffc27e, 2.55)
+    key.position.set(-1.6, 2.4, 2.2)
     this.scene.add(key)
-    const rim = new T.DirectionalLight(0xaac4e8, 1.5)
-    rim.position.set(2.2, 1.0, -.5)
+    const rim = new T.DirectionalLight(0x95b8e8, 1.45)
+    rim.position.set(2.4, 1.1, -.8)
     this.scene.add(rim)
-    const fill = new T.DirectionalLight(0xffcf9a, 1.0)
-    fill.position.set(1.5, -.4, 2.2)
+    const fill = new T.DirectionalLight(0xffd2a4, .95)
+    fill.position.set(1.2, -.3, 2.5)
     this.scene.add(fill)
 
     this.materials = {
@@ -95,8 +102,66 @@ export class ViewModelRenderer {
     mesh.position.set(...position)
     if (rotation) mesh.rotation.set(...rotation)
     mesh.frustumCulled = false
+    this.ownedGeometries.add(geometry)
     parent.add(mesh)
     return mesh
+  }
+
+  /** Share the main battlefield PMREM environment map for unified metallic reflections. */
+  setEnvironment(env: T.Texture): void {
+    this.scene.environment = env
+    this.scene.environmentIntensity = 1.15
+  }
+
+  /** Replace procedural viewmodel meshes with Cycles-baked hero GLBs when loaded. */
+  upgradeHeroModels(): void {
+    if (this.disposed) return
+    const specs: Record<FpsTool, {asset: HeroAssetName; pos: [number, number, number]; rot: [number, number, number]; scale: number}> = {
+      prybar: {asset: 'vm_prybar', pos: [.34, -.21, -.68], rot: [-.32, -.28, -.22], scale: .92},
+      ballista: {asset: 'vm_ballista', pos: [.08, -.46, -.80], rot: [-.06, 0, 0], scale: .78},
+      oil: {asset: 'vm_oil_pot', pos: [.34, -.36, -.65], rot: [.08, -.12, 0], scale: .92},
+      fire_lance: {asset: 'vm_fire_lance', pos: [.29, -.36, -.73], rot: [0, 0, -.05], scale: .96},
+      mortar: {asset: 'vm_mortar', pos: [.23, -.40, -.72], rot: [.04, -.08, 0], scale: .92}
+    }
+    for (const [tool, cfg] of Object.entries(specs) as [FpsTool, typeof specs[FpsTool]][]) {
+      const hero = cloneHeroAsset(cfg.asset)
+      if (!hero) continue
+      hero.scale.setScalar(cfg.scale)
+      hero.traverse(node => {
+        if (!(node instanceof T.Mesh)) return
+        node.frustumCulled = false
+        const mats = Array.isArray(node.material) ? node.material : [node.material]
+        const cloned = mats.map(m => {
+          if (!(m instanceof T.MeshStandardMaterial)) return m
+          const copy = m.clone()
+          copy.envMapIntensity = 1.15
+          if (node.name === 'oil-surface') {
+            copy.color.setHex(0xb83812)
+            copy.emissive.setHex(0xe6480f)
+            copy.emissiveIntensity = 1.65
+            copy.roughness = .24
+            this.oilMaterial = copy
+          } else if (node.name === 'fire-lance-match' || node.name === 'fuse-tip') {
+            copy.emissive.setHex(0xff5212)
+            copy.emissiveIntensity = 2.8
+            if (node.name === 'fire-lance-match') this.matchMaterial = copy
+          }
+          this.heroMaterials.push(copy)
+          return copy
+        })
+        node.material = Array.isArray(node.material) ? cloned : cloned[0]
+      })
+      const {root, model} = this.wrapPivot(cfg.pos, cfg.rot)
+      model.add(hero)
+      const prev = this.tools.get(tool)
+      if (prev) this.root.remove(prev)
+      root.visible = tool === this.activeTool
+      this.tools.set(tool, root)
+      this.root.add(root)
+    }
+    this.ballistaBolt = this.tools.get('ballista')?.getObjectByName('ballista-bolt')
+    this.fireLanceMatch = this.tools.get('fire_lance')?.getObjectByName('fire-lance-match')
+    this.mortarFuse = this.tools.get('mortar')?.getObjectByName('fuse-tip')
   }
 
   private box(parent: T.Object3D, mat: T.Material, size: [number, number, number], pos: [number, number, number], rot?: [number, number, number]): T.Mesh {
@@ -308,7 +373,16 @@ export class ViewModelRenderer {
       const flaring = this.activeTool === 'fire_lance' && this.action === 'flame'
       const pulse = 1 + Math.sin(this.elapsed * (flaring ? 32 : 9)) * (flaring ? .35 : .14)
       this.fireLanceMatch.scale.setScalar(pulse)
-      this.materials.ember.emissiveIntensity = flaring ? 4.8 : 2.6 + Math.sin(this.elapsed * 7) * .6
+      const emberIntensity = flaring ? 4.8 : 2.6 + Math.sin(this.elapsed * 7) * .6
+      this.materials.ember.emissiveIntensity = emberIntensity
+      if (this.matchMaterial) this.matchMaterial.emissiveIntensity = emberIntensity
+    }
+    if (this.mortarFuse) {
+      const firing = this.activeTool === 'mortar' && this.action === 'mortar'
+      this.mortarFuse.scale.setScalar(1 + Math.sin(this.elapsed * (firing ? 36 : 11)) * (firing ? .4 : .15))
+    }
+    if (this.oilMaterial) {
+      this.oilMaterial.emissiveIntensity = 1.45 + Math.sin(this.elapsed * 5.2) * .25
     }
   }
 
@@ -321,10 +395,9 @@ export class ViewModelRenderer {
     const prevExposure = renderer.toneMappingExposure
     try {
       renderer.autoClear = false
-      // When EffectComposer is active, renderer.toneMapping is NoToneMapping for the
-      // main pass; apply matching ACES Filmic tone mapping for the direct viewmodel pass.
+      // Match the main EffectComposer's ACES Filmic curve and exposure so weapons blend into the scene.
       renderer.toneMapping = T.ACESFilmicToneMapping
-      renderer.toneMappingExposure = 1.05
+      renderer.toneMappingExposure = 1.06
       renderer.clearDepth()
       renderer.render(this.scene, this.camera)
     } finally {
@@ -337,12 +410,12 @@ export class ViewModelRenderer {
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
-    const geometries = new Set<T.BufferGeometry>()
-    this.scene.traverse(object => {
-      if (object instanceof T.Mesh) geometries.add(object.geometry)
-    })
-    geometries.forEach(geometry => geometry.dispose())
+    this.ownedGeometries.forEach(geometry => geometry.dispose())
+    this.ownedGeometries.clear()
     this.ownedMaterials.forEach(material => material.dispose())
+    this.ownedMaterials.clear()
+    for (const mat of this.heroMaterials) mat.dispose()
+    this.heroMaterials.length = 0
     this.tools.clear()
     this.scene.clear()
   }
