@@ -115,19 +115,20 @@ export class ViewModelRenderer {
 
   private makePrybar(): T.Group {
     const g = new T.Group()
-    g.position.set(.42, -.34, -.72)
-    g.rotation.set(-.18, -.2, -.22)
-    this.cylinder(g, this.materials.darkIron, .025, 1.04, [0, .14, 0], [0, 0, -.12])
-    this.cylinder(g, this.materials.iron, .032, .21, [.065, .665, 0], [0, 0, Math.PI / 2.5])
-    this.box(g, this.materials.iron, [.16, .045, .045], [.13, .735, 0], [0, 0, -.15])
-    this.cylinder(g, this.materials.leather, .034, .25, [-.035, -.19, 0], [0, 0, -.12])
-    this.gauntlet(g, -.04, -.24, .03, -.1)
+    g.position.set(.38, -.42, -.66)
+    g.rotation.set(-.32, -.34, -.38)
+    this.cylinder(g, this.materials.darkIron, .02, .68, [0, .06, 0], [0, 0, -.12])
+    this.cylinder(g, this.materials.iron, .024, .15, [.042, .385, 0], [0, 0, Math.PI / 2.6])
+    this.box(g, this.materials.iron, [.12, .03, .036], [.085, .42, 0], [0, 0, -.25])
+    this.cylinder(g, this.materials.leather, .027, .2, [-.025, -.16, 0], [0, 0, -.12])
+    this.gauntlet(g, -.03, -.21, .03, -.1)
     return g
   }
 
   private makeBallista(): T.Group {
     const g = new T.Group()
-    g.position.set(.06, -.42, -.88)
+    g.position.set(.08, -.48, -.82)
+    g.scale.setScalar(.72)
     g.rotation.x = -.08
     this.box(g, this.materials.wood, [.24, .21, 1.02], [0, 0, -.04])
     this.box(g, this.materials.darkIron, [.28, .055, .78], [0, .12, -.05])
@@ -224,8 +225,8 @@ export class ViewModelRenderer {
     const group = this.tools.get(this.activeTool)
     if (!group) return
     const basePositions: Record<FpsTool, [number, number, number]> = {
-      prybar: [.42, -.34, -.72], ballista: [.06, -.42, -.88], oil: [.35, -.35, -.65],
-      fire_lance: [.29, -.34, -.73], mortar: [.23, -.38, -.72]
+      prybar: [.38, -.42, -.66], ballista: [.08, -.48, -.82], oil: [.34, -.38, -.65],
+      fire_lance: [.29, -.38, -.73], mortar: [.23, -.42, -.72]
     }
     const base = basePositions[this.activeTool]
     const gait = Math.min(1, moveSpeed / 3.65)

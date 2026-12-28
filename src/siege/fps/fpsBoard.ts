@@ -131,6 +131,8 @@ export class FirstPersonBoard {
   private readonly renderCamera: T.PerspectiveCamera
   private readonly sun: T.DirectionalLight
   private readonly env: T.Texture
+  private readonly skyGeo: T.SphereGeometry
+  private readonly skyMat: T.ShaderMaterial
   private readonly materials: BrickMaterials
   private readonly unitBox = new T.BoxGeometry(1, 1, 1)
   private readonly rockGeo = new T.IcosahedronGeometry(.5, 0)
@@ -185,13 +187,35 @@ export class FirstPersonBoard {
     const pbr = getDefaultMedievalPBR(this.renderer)
     this.env = createMedievalEnv(this.renderer)
     this.scene.environment = this.env
-    this.scene.background = new T.Color(0x4b4642)
-    this.scene.fog = new T.FogExp2(0x4b4642, .014)
+    this.scene.background = new T.Color(0x2c3648)
+    this.scene.fog = new T.FogExp2(0x3a404f, .011)
+    this.skyGeo = new T.SphereGeometry(95, 24, 14)
+    this.skyMat = new T.ShaderMaterial({
+      side: T.BackSide,
+      depthWrite: false,
+      fog: false,
+      uniforms: {
+        zenith: {value: new T.Color(0x25324a)},
+        mid: {value: new T.Color(0x44506a)},
+        horizon: {value: new T.Color(0xc88854)}
+      },
+      vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `varying vec3 vDir; uniform vec3 zenith; uniform vec3 mid; uniform vec3 horizon;
+        void main(){
+          float h = clamp(normalize(vDir).y, 0.0, 1.0);
+          vec3 col = mix(horizon, mid, smoothstep(0.0, 0.24, h));
+          col = mix(col, zenith, smoothstep(0.22, 0.85, h));
+          gl_FragColor = vec4(col, 1.0);
+        }`
+    })
+    const sky = new T.Mesh(this.skyGeo, this.skyMat)
+    sky.frustumCulled = false
+    this.scene.add(sky)
 
     this.fortress = buildMedievalFortressScene(pbr)
     this.scene.add(this.fortress.root)
 
-    this.sun = new T.DirectionalLight(0xffb877, 2.4)
+    this.sun = new T.DirectionalLight(0xffbe78, 2.65)
     this.sun.position.set(-16, 20, -12)
     this.sun.castShadow = true
     Object.assign(this.sun.shadow.camera, {left: -22, right: 22, top: 22, bottom: -22, near: 1, far: 70})
@@ -199,8 +223,8 @@ export class FirstPersonBoard {
     this.sun.shadow.bias = -.0004
     this.sun.shadow.normalBias = .03
     this.scene.add(this.sun, this.sun.target)
-    this.scene.add(new T.HemisphereLight(0xb8c8de, 0x5c4734, 1.45))
-    const fill = new T.DirectionalLight(0xffe1bd, 1.35)
+    this.scene.add(new T.HemisphereLight(0x8baad9, 0x4d3b2c, 1.55))
+    const fill = new T.DirectionalLight(0xffd9b0, 1.25)
     fill.position.set(8, 10, 16)
     this.scene.add(fill)
 
@@ -210,23 +234,23 @@ export class FirstPersonBoard {
       this.dynamicPools.set(key, new Pool(this.scene, this.unitBox, this.materials[key], 300))
     }
 
-    const gold = new T.MeshStandardMaterial({color: 0xffc45e, emissive: 0xff9a2e, emissiveIntensity: 2.2, roughness: .5})
-    const red = new T.MeshStandardMaterial({color: 0xff5a30, emissive: 0xd4260c, emissiveIntensity: 1.8, roughness: .6})
-    this.accentGold = new Pool(this.scene, this.unitBox, gold, 128)
-    this.accentRed = new Pool(this.scene, this.unitBox, red, 128)
-    this.accentIron = new Pool(this.scene, this.unitBox, this.materials.pier, 256)
+    const gold = new T.MeshStandardMaterial({color: 0xffc852, emissive: 0xc27b14, emissiveIntensity: .95, roughness: .42, metalness: .35})
+    const red = new T.MeshStandardMaterial({color: 0xe64324, emissive: 0xc92508, emissiveIntensity: 1.15, roughness: .55})
+    this.accentGold = new Pool(this.scene, this.unitBox, gold, 192)
+    this.accentRed = new Pool(this.scene, this.unitBox, red, 192)
+    this.accentIron = new Pool(this.scene, this.unitBox, this.materials.pier, 320)
     this.crackPool = new Pool(this.scene, this.unitBox, new T.MeshStandardMaterial({
       color: 0xff6a24,
       emissive: 0xff3d0c,
-      emissiveIntensity: 2.0,
+      emissiveIntensity: 1.6,
       roughness: .5,
       transparent: true,
-      opacity: .45,
+      opacity: .42,
       blending: T.AdditiveBlending,
       depthWrite: false
     }), 160)
     this.highlightPool = new Pool(this.scene, this.unitBox, new T.MeshBasicMaterial({
-      color: 0xffffff, transparent: true, opacity: .34, blending: T.AdditiveBlending, depthWrite: false
+      color: 0xffffff, transparent: true, opacity: .22, blending: T.AdditiveBlending, depthWrite: false
     }), 200)
     this.killZonePool = new Pool(this.scene, this.planeGeo, new T.MeshBasicMaterial({
       color: 0xffffff, transparent: true, opacity: .4, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide
@@ -370,6 +394,7 @@ export class FirstPersonBoard {
     this.finishPools()
 
     this.updateCamera(delta)
+    this.ranks.billboardTarget.copy(this.renderCamera.position)
     this.viewModel.update(delta, this.controls.moveSpeed)
     this.draw(delta, viewState)
   }
@@ -434,7 +459,16 @@ export class FirstPersonBoard {
         const cell = section.cells[col]?.[row]
         if (!cell) continue
         const t = brickWorldTransform(section.lane, col, row, section.cols, cell.element)
-        this.staticPools.get(matKey(cell.kind, cell.element))!.place(t.center, t.size)
+        const pool = this.staticPools.get(matKey(cell.kind, cell.element))!
+        if (row === section.rows - 1) {
+          // Top row renders as a lower parapet band + narrower merlon cap for real sighting notches.
+          const baseH = t.size.y * .58
+          const capH = t.size.y * .42
+          pool.place(this.tmpCenter.set(t.center.x, t.center.y - t.size.y * .5 + baseH * .5, t.center.z), this.tmpSize.set(t.size.x, baseH, t.size.z))
+          pool.place(this.tmpCenter.set(t.center.x, t.center.y + t.size.y * .5 - capH * .5, t.center.z), this.tmpSize.set(t.size.x * .66, capH, t.size.z))
+        } else {
+          pool.place(t.center, t.size)
+        }
         this.elementAccent(cell.element, t.center, t.size)
       }
     }
@@ -444,14 +478,32 @@ export class FirstPersonBoard {
     const frontZ = center.z - size.z * .5 - .02
     const backZ = center.z + size.z * .5 + .02
     if (element === 'keystone') {
-      this.accentGold.place(this.tmpCenter.set(center.x, center.y, frontZ), this.tmpSize.set(size.x * .5, size.y * .5, .05))
-      this.accentGold.place(this.tmpCenter.set(center.x, center.y, backZ), this.tmpSize.set(size.x * .5, size.y * .5, .05))
+      // Crisp warm-gold keystone frame + central diamond medallion on both faces (no white-out bloom).
+      for (const z of [frontZ, backZ]) {
+        this.accentGold.place(this.tmpCenter.set(center.x, center.y, z), this.tmpSize.set(size.x * .34, size.y * .42, .05))
+        this.accentGold.place(this.tmpCenter.set(center.x, center.y + size.y * .42, z), this.tmpSize.set(size.x * .9, .055, .04))
+        this.accentGold.place(this.tmpCenter.set(center.x, center.y - size.y * .42, z), this.tmpSize.set(size.x * .9, .055, .04))
+      }
     } else if (element === 'charge') {
-      this.accentRed.place(this.tmpCenter.set(center.x, center.y, frontZ), this.tmpSize.set(size.x * .6, size.y * .3, .05))
+      // Dual-sided red-orange hazard band + glowing fuse core so players spot charges from the rampart!
+      for (const z of [frontZ, backZ]) {
+        this.accentRed.place(this.tmpCenter.set(center.x, center.y, z), this.tmpSize.set(size.x * .72, size.y * .22, .048))
+        this.accentGold.place(this.tmpCenter.set(center.x, center.y + size.y * .24, z), this.tmpSize.set(.1, .1, .055))
+      }
+    } else if (element === 'overhang') {
+      // Dark-iron counterweight straps & amber anchor stud on the courtyard face to signal outer overhang load.
+      for (const dx of [-.34, .34]) {
+        this.accentIron.place(this.tmpCenter.set(center.x + dx * size.x, center.y, backZ), this.tmpSize.set(.085, size.y * .86, .06))
+      }
+      this.accentGold.place(this.tmpCenter.set(center.x, center.y - size.y * .16, backZ), this.tmpSize.set(size.x * .42, .08, .055))
     } else if (element === 'pier') {
       for (const dy of [-.32, .32]) this.accentIron.place(this.tmpCenter.set(center.x, center.y + dy * size.y, center.z), this.tmpSize.set(size.x * 1.04, .08, size.z * 1.04))
     } else if (element === 'bond') {
-      for (const dx of [-.3, .3]) this.accentIron.place(this.tmpCenter.set(center.x + dx * size.x, center.y, backZ), this.tmpSize.set(.07, .07, .06))
+      // Prominent dovetail tenon clamps on the player-facing side.
+      for (const dx of [-.28, .28]) {
+        this.accentGold.place(this.tmpCenter.set(center.x + dx * size.x, center.y, backZ), this.tmpSize.set(.11, size.y * .52, .06))
+      }
+      this.accentIron.place(this.tmpCenter.set(center.x, center.y, backZ), this.tmpSize.set(size.x * .62, .075, .05))
     }
   }
 
@@ -502,6 +554,7 @@ export class FirstPersonBoard {
     this.highlightPool.reset()
     this.killZonePool.reset()
     this.lastPick = this.picker.pick(this.renderCamera, battle, this.fortress.staticOccluders)
+    if (viewState.tacticalMode || this.controls.introOverview) return
     const preview = this.lastPick.preview ?? viewState.hoveredPreview
     if (!preview) return
     const color = STRESS_COLOR[preview.stressLevel] ?? STRESS_COLOR.safe
@@ -510,12 +563,17 @@ export class FirstPersonBoard {
     const cols = section?.cols ?? 6
     const targetCell = section?.cells[target.col]?.[target.row]
     const targetTransform = brickWorldTransform(target.lane, target.col, target.row, cols, targetCell?.element ?? 'plain')
-    this.highlightPool.place(targetTransform.center, this.tmpSize.copy(targetTransform.size).multiplyScalar(1.07), undefined, color)
+    // Never flood the screen if the camera gets very close to a brick face.
+    if (this.renderCamera.position.distanceTo(targetTransform.center) >= .85) {
+      this.highlightPool.place(targetTransform.center, this.tmpSize.copy(targetTransform.size).multiplyScalar(1.028), undefined, color)
+    }
     for (const cluster of preview.clusters) {
       const ccols = battle.structure[cluster.lane]?.cols ?? 6
       for (const brick of cluster.bricks) {
         const t = brickWorldTransform(cluster.lane, brick.col, brick.row, ccols, brick.element)
-        this.highlightPool.place(t.center, this.tmpSize.copy(t.size).multiplyScalar(1.07), undefined, color)
+        if (this.renderCamera.position.distanceTo(t.center) >= .85) {
+          this.highlightPool.place(t.center, this.tmpSize.copy(t.size).multiplyScalar(1.028), undefined, color)
+        }
       }
       const zone = clusterZone(cluster, ccols)
       this.killZonePool.place(this.tmpCenter.set(zone.centerX, .04, zone.centerZ), this.tmpSize.set(zone.width, zone.depth, 1), this.flatQuat, color)
@@ -585,10 +643,22 @@ export class FirstPersonBoard {
   }
 
   private updateCamera(dt: number): void {
+    const cam = this.renderCamera
+    if (this.controls.introOverview && !this.controls.tacticalMode) {
+      // Elevated 3/4 battlements overview so new players see wall, keystones, and enemy ranks immediately.
+      cam.position.set(0, 9.2, wallZ + 12.2)
+      cam.lookAt(0, 1.3, 1.2)
+      cam.fov = 44; cam.near = .2; cam.far = 160
+      cam.aspect = this.fpsCamera.aspect
+      cam.updateProjectionMatrix()
+      cam.updateMatrixWorld()
+      if (this.renderPass) this.renderPass.mainCamera = cam
+      if (this.n8ao) this.n8ao.camera = cam
+      return
+    }
     const target = this.controls.tacticalMode ? 1 : 0
     this.tacticalBlend += (target - this.tacticalBlend) * (1 - Math.exp(-9 * dt))
     const b = clamp01(this.tacticalBlend)
-    const cam = this.renderCamera
     if (b <= .001) {
       cam.position.copy(this.fpsCamera.position)
       cam.quaternion.copy(this.fpsCamera.quaternion)
@@ -627,7 +697,7 @@ export class FirstPersonBoard {
     } else {
       this.renderer.render(this.scene, this.renderCamera)
     }
-    if (!viewState.tacticalMode && this.tacticalBlend < .5) this.viewModel.render(this.renderer, width, height)
+    if (!viewState.tacticalMode && !this.controls.introOverview && this.tacticalBlend < .5) this.viewModel.render(this.renderer, width, height)
   }
 
   private onKey = (event: KeyboardEvent): void => {
@@ -676,6 +746,7 @@ export class FirstPersonBoard {
       pool.dispose()
     }
     this.unitBox.dispose(); this.rockGeo.dispose(); this.planeGeo.dispose()
+    this.skyGeo.dispose(); this.skyMat.dispose()
     for (const material of Object.values(this.materials)) material.dispose()
     this.env.dispose()
     this.renderer.dispose()

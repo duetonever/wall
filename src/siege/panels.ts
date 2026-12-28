@@ -1,5 +1,10 @@
 import {$,icon,stageNames,laneNames,trophy,prizes} from './art'
 import type {Campaign} from './campaign'
+import type {Battle} from './battle'
+import {roads} from '../core/types'
+import {ELEMENT_NAMES,TEMPLATE_NAMES,WEAPON_SPECS,type Element} from './contracts'
+import {evaluateGapWeapons,hasBreachRisk} from './structure'
+import {blockNames} from './recipe'
 import {dateLabel,today} from './daily'
 import {records,type Comparison} from './records'
 import {score,topics} from './report'
@@ -11,21 +16,27 @@ export function showPanel(name:string,html:string){
   panel.className=name
   panel.innerHTML=html
   if(!panel.open)panel.showModal()
+  document.body.classList.add('modalOpen')
   panel.scrollTop=0
   panel.focus({preventScroll:true})
 }
-export function closePanel(){panel.close();panel.innerHTML=''}
+export function closePanel(){
+  panel.close()
+  panel.innerHTML=''
+  document.body.classList.remove('modalOpen')
+}
 export const action=(id:string,title:string,primary=false)=>`<button data-do="${id}" class="${primary?'primary':''}">${title}</button>`
 const newDay=(run:Campaign)=>run.daily&&run.seed!==today()?action('daily','挑战今天 · '+dateLabel(today())):''
 const x=action('back',icon('cross'))
 const badge=(s:string)=>`<div class="strap"><span>${s}</span></div>`
-const stats=(kills:number,combos:number,explosions:number,crashed?:number)=>`<div class="stats"><strong>击破 <b>${kills}</b></strong>${crashed!==undefined?`<strong>撞墙漏过 <b>${crashed}</b></strong>`:''}<strong>抽底 <b>${combos}</b></strong><strong>爆炸 <b>${explosions}</b></strong></div>`
+const stats=(kills:number,combos:number,explosions:number,crashed?:number)=>`<div class="stats"><strong>击破 <b>${kills}</b></strong>${crashed!==undefined?`<strong>撞墙漏过 <b>${crashed}</b></strong>`:''}<strong>备用齐射 <b>${combos}</b></strong><strong>爆炸 <b>${explosions}</b></strong></div>`
 function lossAdvice(run:Campaign){
-  const b=run.battle,s=b.stats,left=count(b.wall)
-  if(s.combos===0)return '本场尚未使用「抽底齐射」，遇到成群敌人或攻城锤时按空格或点下方金色齐射键可一次清场！'
-  if(left>=18)return `失守时城墙还剩 <b>${left} 块砖</b>，两翼快兵逼近时可更快转火，或锁定砖多的路跨路支援。`
-  if(left===0)return '城砖提前打空进入投石索阶段，多用底砖重砖/火药整垛齐射能显著提升每砖伤害效率。'
-  return '空路受击会扣耐久，优先拦截反复撞墙的攻城锤与红巾快兵。'
+  const b=run.battle,s=b.stats,t=b.tacticalStats,left=count(b.wall)
+  if(t.collapses===0)return '本场尚未触发「外塌倒塌」！先看左上三路小地图，等盾阵靠墙后对准中路<b>金色楔石</b>点左键即可成排砸扁。'
+  if(t.intruders>0)return `有快兵从大缺口突入马道！下次看到小地图中线红闪时，及时按 <b>R 键消耗备砖补墙</b>，或转身左键贴脸清剿。`
+  if(t.weaponKills===0)return '已撬开缺口但未使用缺口重武！留意下方槽位解锁提示，按 <b>右键或 F</b> 可透过枪眼释放床弩/滚油/喷火/臼炮。'
+  if(left>=18)return `失守时城墙还剩 <b>${left} 块砖</b>，两翼敌人逼近时可按 <b>C 探头</b>或 <b>Tab 俯视</b>快速转火。`
+  return '空路受击会扣耐久，优先拦截攻城锤与破墙工兵，必要时按 Space 打出备用齐射解围。'
 }
 function laneAutopsy(run:Campaign){
   const b=run.battle
@@ -99,15 +110,15 @@ export function endPanel(run:Campaign,comparison?:Comparison){
 
 const currentQuality=()=>{try{const q=localStorage.getItem('wall.siege.quality.v1');return q==='medium'||q==='low'?q:'high'}catch{return 'high'}}
 const qualityButtons=()=>`<div class="qualityGroup" role="group" aria-label="画质挡位"><small>画质挡位</small>${(['high','medium','low'] as const).map(q=>`<button data-do="quality:${q}" aria-pressed="${q===currentQuality()}">${{high:'高',medium:'中',low:'低'}[q]}</button>`).join('')}</div>`
-const fpsHelp=`<div class="fpsControls"><b>第一人称守防</b>
-  <p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 沿马道与塔楼巡防　·　鼠标锁定准星，对准砖缝撬砖</p>
-  <p>抽掉楔石会触发墙体向外倒塌，砸扁墙脚的盾阵；抠出缺口即可释放重武。按住 <kbd>Tab</kbd> 切战术俯视，按住 <kbd>Shift</kbd> 战术慢放，<kbd>R</kbd> 键消耗备砖修补缺口。</p></div>`
+const fpsHelp=`<div class="fpsControls"><b>第一人称守防操作</b>
+  <p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 巡防马道与塔楼　·　无锁模式下拖拽画面或 <kbd>↑↓←→</kbd> 转视角</p>
+  <p><kbd>C</kbd> 越墙探头俯瞰 · <kbd>Tab</kbd> 切换/长按战术俯视 · <kbd>M</kbd> 折叠小地图 · <kbd>Shift</kbd> 慢放 · <kbd>R</kbd> 补墙 · <kbd>Space</kbd> 备用齐射</p></div>`
 export function pausePanel(run:Campaign){
   const lifted=run.rewards.map(r=>prizes[r].name).join(' · ')
   showPanel('summary',`${badge(run.daily?'每日挑战 · 霜冠王':'第 '+(run.stage+1)+' 战 · '+stageNames[run.stage])}<h2>战斗暂停</h2>
-    <p>${lifted||'鼠标锁定准星抽砖，撬出缺口释放重武。'}</p>
+    <p>${lifted?'已获战利品：<b>'+lifted+'</b>':'左键抽砖开缺口 · 右键/F 缺口重武 · 按 C 探头观察敌情。'}</p>
     ${qualityButtons()}${fpsHelp}
-    <div class="pauseActions">${action('back','继续游戏',true)}${action('help','查看玩法')}${action('retry','重试本场')}${newDay(run)}${run.stage===3?action('work','重新砌墙'):''}${run.daily?action('campaign','返回战役'):action('confirm','从头再来')}</div>`)
+    <div class="pauseActions">${action('back','继续游戏',true)}${action('blueprint','查看墙体蓝图')}${action('help','查看玩法')}${action('retry','重试本场')}${newDay(run)}${run.stage===3?action('work','重新砌墙'):''}${run.daily?action('campaign','返回战役'):action('confirm','从头再来')}</div>`)
 }
 export function resumePanel(run:Campaign,draft:boolean,unlocked:boolean){
   const won=run.battle.result==='won'
@@ -121,19 +132,22 @@ export function confirmPanel(daily:boolean){
   showPanel('confirm',`<h2>${daily?'重新开始每日挑战？':'重新开始四场战斗？'}</h2><p>${daily?'将重置本日挑战的蓝图。四场战役不受影响。':'将替换当前战役进度和本局奖励。'}</p><div class="dialogButtons">${action('back','取消')}${action('new','重新开始',true)}</div>`)
 }
 export function helpPanel(){
-  showPanel('help',`<div class="row"><h2>城墙就是弹药</h2>${x}</div>
+  showPanel('help',`<div class="row"><h2>城墙就是弹药 · 3D 守防指南</h2>${x}</div>
     <div class="lessons">
-    <p><b>WASD 巡防</b>　在城头马道与塔楼间走动，鼠标锁定后准星所指即为撬砖目标。</p>
-    <p><b>撬砖与楔石</b>　左键对准砖缝撬下砖块；抽到拱券楔石会让上方墙体失去支撑，向外倒塌砸扁墙脚的盾阵与攻城锤，向内倒塌则威胁马道。</p>
-    <p><b>缺口释放重武</b>　按结构抠出缺口：竖向枪眼解锁<b>床弩</b>、低矮横豁口解锁<b>滚油</b>、方形豁口解锁<b>喷火</b>、顶部大开口解锁<b>臼炮</b>。右键或 F 发射，数字键 1–5 切换道具。</p>
-    <p><b>战术视角与慢放</b>　按住 Tab 切战术俯视总览三路压力，按住 Shift 进入战术慢放，能量耗尽自动恢复。</p>
-    <p><b>补墙</b>　R 键消耗备砖修补当前缺口，恢复承重并关闭重武通道。</p>
+    <p><b>看清敌情</b>　左上角<b>三路战术图</b>自上而下显示敌潮逼近（按 <kbd>M</kbd> 折叠），四根石墩设有眼高<b>瞭望观察窗</b>。按住 <kbd>C</kbd> 可越墙俯瞰墙脚，轻点或按住 <kbd>Tab</kbd> 进入战术俯视总览三路。</p>
+    <p><b>巡防与撬砖</b>　<kbd>WASD</kbd> 在城头马道与双侧塔楼间巡防；鼠标锁定（或无锁模式下拖拽/方向键）瞄准砖缝，左键撬除。</p>
+    <p><b>缺口重武与补墙</b>　抠出竖向枪眼解锁<b>床弩</b>、底层横豁口解锁<b>滚油</b>、方形豁口解锁<b>喷火</b>、顶部大开口解锁<b>臼炮</b>。右键或 <kbd>F</kbd> 发射，按 <kbd>1</kbd>–<kbd>5</kbd> 切道具，<kbd>R</kbd> 消耗备砖修补缺口。</p>
     </div>
+    <div class="reference"><div>结构元件</div><div>内侧视觉特征</div><div>战术作用</div>
+    <div><b style="color:#b87e18">拱券楔石</b></div><div>暖金镶框 + 中央金块</div><div>抽出引发整段外塌砸扁盾阵</div>
+    <div><b style="color:#c0392b">预埋火药</b></div><div>双面红带 + 顶边火星点</div><div>拆除/撞击引爆 8 格炸出大洞</div>
+    <div><b style="color:#3d4140">悬挑重块</b></div><div>双暗铁竖带 + 下沿金扣</div><div>高重量砸敌，抽下方楔石触发</div>
+    <div><b style="color:#494c4c">承重石柱</b></div><div>深铁箍环竖柱</div><div>高耐久支点，稳固两侧悬臂</div>
+    <div><b style="color:#765238">榫卯加固</b></div><div>木色燕尾榫扣</div><div>扩大横向咬合跨度支撑拱券</div></div>
+    <div class="lessons"><p><b>备用齐射炮（Space）配方加成</b>　冷却就绪时按 <kbd>Space</kbd> 或点右下角金色按钮消耗一整垛砖打出组合炮：</p></div>
     <div class="reference"><div>砖块</div><div>单投 / 底砖</div><div>上层附加</div>
     ${[['stone','石砖','单体直击','追敌碎片'],['heavy','重砖','贯穿 3 人','震晕'],['bomb','火药','范围爆炸','追加爆炸'],['spring','弹簧','击退','弹到邻路'],['ice','寒冰','冻结 1.2 秒','范围冻结'],['magnet','磁石','聚拢同路敌人','命中前聚拢']].map(([type,name,main,extra])=>`<div><span class="sample ${type}"></span>${name}</div><div>${main}</div><div>${extra}</div>`).join('')}</div>
-    <div class="lessons"><p><b>保住城门</b>　蓝色盾标可挡一次普通石砖或弹簧，重砖、火药与组合炮直接破盾。骷髅攀墙，攻城锤撞塌整垛，破墙工兵会在墙体上抠开缺口。</p>
-    <p><b>每日挑战</b>　四战通关后解锁。首领条预告快兵来路，抽底飞行约 0.37 秒。召唤瞬间冻住或震晕霜冠王，就能阻止这批援军。</p>
-    <p><b>连战四场</b>　前两战后补 40 砖、选一件奖励。备用砖在整垛耗尽时自动补入，章末清空。第三战后自由砌墙，第四战检验你的组合。</p></div>
+    <div class="lessons"><p><b>保住城门</b>　盾卫到墙脚会结阵举盾免疫普通投掷，必须靠<b>外塌</b>砸扁；工兵与盾车会停在中场拆墙，用<b>缺口床弩</b>点杀；快兵会钻入触地高 ≥ 3 的大缺口突入马道。</p></div>
     <div class="row"><button data-do="notices">制作与许可</button>${action('back','明白了',true)}</div>`)
   panel.querySelector('button')!.setAttribute('aria-label','关闭玩法')
 }
@@ -145,6 +159,43 @@ export function dailyTeaserPanel(stage:number){
     <p><b>每日同题竞技</b>　每天按 UTC 日期生成专属城墙与来敌种子，独立保存工坊草稿并记录本日最高分与纪录首炮。</p>
     </div>
     <div class="row"><span></span>${action('back','继续四场战役',true)}</div>`)
+}
+const ELEMENT_BADGE:Record<Element,string>={
+  plain:'·',pier:'柱',keystone:'楔',overhang:'悬',charge:'药',bond:'榫'
+}
+export function renderBlueprintHtml(battle:Battle,title:string){
+  const tpl=TEMPLATE_NAMES[battle.template]
+  const lanes=roads.map(lane=>{
+    const section=battle.structure[lane]
+    const breach=hasBreachRisk(section)
+    const weapons=evaluateGapWeapons(section)
+      .map(w=>`<span class="bpW ${w.unlocked?'on':''}">${w.unlocked?'✓':'·'}${WEAPON_SPECS[w.weapon].shortName}</span>`).join('')
+    const rows:string[]=[]
+    for(let row=section.rows-1;row>=0;row--){
+      const cols:string[]=[]
+      for(let col=0;col<section.cols;col++){
+        const cell=section.cells[col]?.[row]
+        if(!cell){
+          cols.push('<i class="bpCell empty" title="缺口"></i>')
+        }else{
+          const label=`${blockNames[cell.kind]} · ${ELEMENT_NAMES[cell.element]}`
+          cols.push(`<i class="bpCell ${cell.kind} el-${cell.element}" title="${label}">${ELEMENT_BADGE[cell.element]}</i>`)
+        }
+      }
+      rows.push(`<div class="bpRow">${cols.join('')}</div>`)
+    }
+    return `<section class="bpLane${breach?' breach':''}"><header><b>${laneNames[lane]}</b>${breach?'<em class="bpWarn">大缺口风险</em>':`<span>${section.cols}×${section.rows}</span>`}</header><div class="bpGrid">${rows.join('')}</div><div class="bpWeapons">${weapons}</div></section>`
+  }).join('')
+  return `<div class="row"><h2>${title}</h2>${x}</div>
+    <p class="bpSub">当前蓝图：<b>${tpl.name}</b> — ${tpl.summary}</p>
+    <div class="bpLanes">${lanes}</div>
+    <div class="bpLegend"><span><i class="elChip el-keystone">楔</i>拱券楔石</span><span><i class="elChip el-overhang">悬</i>悬挑重块</span><span><i class="elChip el-charge">药</i>预埋火药</span><span><i class="elChip el-pier">柱</i>承重石柱</span><span><i class="elChip el-bond">榫</i>榫卯加固</span><span><i class="elChip empty"></i>缺口/射孔</span></div>
+    <div class="row"><span></span>${action('back','关闭蓝图',true)}</div>`
+}
+export function blueprintPanel(run:Campaign){
+  const title=run.daily?'霜冠王 · 城墙蓝图':`第 ${run.stage+1} 战 · ${stageNames[run.stage]}蓝图`
+  showPanel('help blueprint',renderBlueprintHtml(run.battle,title))
+  panel.querySelector('button')?.setAttribute('aria-label','关闭蓝图')
 }
 export function credits(){
   showPanel('help',`<div class="row"><h2>制作与许可</h2>${action('help','返回玩法')}</div><p>角色与场景素材来自 Kay Lousberg 的 KayKit Skeletons、Adventures、Medieval Hexagon。音效取自 Kenney Starter Kit City Builder。以上素材为 CC0。</p><pre></pre>`)
