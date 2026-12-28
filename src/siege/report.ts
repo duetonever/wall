@@ -15,7 +15,7 @@ export function score(b:Battle){
 }
 
 // Explicit allowlist. No device IDs, timestamps, URLs or storage contents.
-export const topics={aim:'瞄准与连投',source:'取砖路',combo:'抽底时机',workshop:'工坊调配',boss:'首领机制',clear:'都清楚'}
+export const topics={aim:'视角与撬砖',source:'小地图与敌情',combo:'楔石倒塌与重武',workshop:'工坊调配',boss:'首领机制',clear:'都清楚'}
 const seconds=(ticks:number)=>ticks<0?null:+(ticks/hz).toFixed(2)
 export function summary(run:Campaign,topic?:string){
   const b=run.battle

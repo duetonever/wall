@@ -1,5 +1,5 @@
 import './style.css'
-import {Sound} from '../audio/sound'
+import {Sound,lanePan} from '../audio/sound'
 import {roads,type Road} from '../core/types'
 import {FirstPersonBoard} from './fps/fpsBoard'
 import {FpsHud} from './fps/hud'
@@ -9,12 +9,12 @@ import {$,stageNames,icon,mini,intros,laneNames,prizes} from './art'
 import {count,end,size} from './wall'
 import {recipe,blockNames} from './recipe'
 import {hz,health,type Input} from './battle'
-import {resumePanel,closePanel,endPanel,helpPanel,confirmPanel,credits,pausePanel,dailyTeaserPanel} from './panels'
+import {resumePanel,closePanel,endPanel,helpPanel,confirmPanel,credits,pausePanel,dailyTeaserPanel,blueprintPanel} from './panels'
 import {records,type Comparison} from './records'
 import {exportCard,exportSummary} from './report'
 import {SaveSlot} from './storage'
 import {formations} from './workshop'
-import {threatHint} from './coaching'
+import {TutorialDirector,threatHint} from './coaching'
 import {Bench} from './bench'
 import {WEAPON_SPECS,type FpsTool,type QualityPreset,type WeaponId} from './contracts'
 
@@ -51,6 +51,19 @@ let slot=new SaveSlot()
 let unlocked=false
 const unlockKey='wall.siege.dailyUnlocked'
 try{unlocked=localStorage.getItem(unlockKey)==='1'}catch{/* memory only */}
+let onboarded=false
+const onboardKey='wall.siege.onboarded.v1'
+try{onboarded=localStorage.getItem(onboardKey)==='1'}catch{/* memory only */}
+const tutorial=new TutorialDirector()
+let pointerDownInfo:{button:number;x:number;y:number}|undefined
+function markOnboarded(){
+  onboarded=true
+  try{localStorage.setItem(onboardKey,'1')}catch{/* memory only */}
+}
+function hideOnboarding(){
+  $('onboarding').hidden=true
+  board?.controls.setIntroOverview(false)
+}
 function switchRun(day?:number){
   bench=undefined
   fromPause=false
@@ -182,8 +195,11 @@ function setMode(next:Mode){
   $('dailyTeaser').textContent='🔒 每日挑战 · 霜冠王（四战通关解锁 · 96 砖寒冰/磁石）'
   $('steps').innerHTML=run.daily?'<div class="step current">每日挑战 · '+dateLabel(run.seed)+' UTC</div>':stageNames.map((v,i)=>`<div class="step ${i===stage?'current':i<stage?'done':''}"><i>${i<stage?icon('check'):i===2?icon('crown'):i+1}</i>${v}</div>`).join('')
   $('pause').hidden=mode==='workshop'||mode==='trial'
+  $('blueprint').hidden=mode==='workshop'||mode==='trial'
   $('lanes').hidden=mode==='trial'
   $('shortcuts').hidden=mode==='trial'
+  if(mode!=='playing')$('coachBanner').hidden=true
+  if(mode!=='ready')$('onboarding').hidden=true
   updateControls()
 }
 
@@ -195,22 +211,38 @@ function ready(){
   hitstopUntil=0
   prevKills=0
   lastAim={aim:1,depth:1}
-  selectTool('prybar',true)
-  if(board)board.controls.lookAtLane(1)
+  selectTool('prybar',true,true)
+  tutorial.start(false)
+  const showIntro=!run.daily&&run.stage===0&&!onboarded
+  $('onboarding').hidden=!showIntro
+  if(board){
+    board.controls.setTacticalMode(false)
+    board.controls.setIntroOverview(showIntro)
+    board.controls.lookAtLane(1)
+  }
   pendingFirst=run.stage===3?run.first:undefined
   battle.locked=pendingFirst
   battle.tick({aim:1})
   attack.disabled=false
   refresh()
 }
-function start(){
+function start(withTutorial=false){
   if(mode!=='ready')return
+  hideOnboarding()
+  tutorial.start(withTutorial&&!run.daily&&run.stage===0)
+  if(!withTutorial&&!run.daily&&run.stage===0)markOnboarded()
+  if(board){
+    board.controls.setIntroOverview(false)
+    board.controls.setTacticalMode(false)
+    board.controls.lookAtLane(1)
+  }
   setMode('playing')
   save()
   sound.unlock()
   sound.play('pick')
   if(run.daily)notify('第 6 秒霜冠王入场，控制可打断召唤',2200)
-  else notify('左键撬砖开缺口 · 右键/F 缺口重武 · Shift 战术慢放',2400)
+  else if(withTutorial)notify('演练开始：跟随上方提示完成两招核心战术',2200)
+  else notify('左键撬砖开缺口 · 右键/F 缺口重武 · C 探头 · Tab 俯视',2400)
   refresh()
 }
 function openBench(){
@@ -285,11 +317,10 @@ function refresh(){
   if(previousHUD===key)return
   previousHUD=key
   if(mode==='playing'&&now()>=alertUntil){
-    const intruder=b.enemies.find(e=>e.phase==='inside')
-    const hint=intruder?laneNames[intruder.lane]+'快兵突入马道！转身左键清剿！':threatHint(b)
+    const hint=threatHint(b)
     if($('alert').textContent!==hint)$('alert').textContent=hint
   }else if(mode==='ready'&&now()>=alertUntil&&!$('alert').textContent){
-    $('alert').textContent=run.stage===0?'点击画面进入第一人称马道 · 左键撬砖 / 右键重武':'查看新城墙，准备好后点「开战」'
+    $('alert').textContent=run.stage===0?'点击「开始新兵演练」或直接开战':'查看新城墙，准备好后点「开战」'
   }
   html('hp',Array.from({length:5},(_,i)=>i<b.gate?icon('shield'):'<svg class="down"><use href="#shield"/></svg>').join(''))
   $('hp').setAttribute('aria-label','耐久 '+b.gate+' / 5')
@@ -359,24 +390,25 @@ function refresh(){
       else if(window==='early')extra='瞄准霜冠王，稍等再投'
       else if(window==='none')extra='需寒冰或重砖打断'
     }
-    caption=ammo?((b.locked!==undefined?'锁定':'自动')+' · '+laneNames[feeding]+'连投'+(next?'「'+blockNames[next]+'」':'')+' · '+extra):'注意城门，优先击破攻城锤！'
+    caption=ammo?((b.locked!==undefined?'锁定':'自动')+' · '+laneNames[feeding]+'供弹'+(next?'「'+blockNames[next]+'」':'')+' · '+extra):'注意城门，优先击破攻城锤！'
   }
   const opening=mode==='ready'&&run.stage===3
-    ?'<button data-opening="true">瞄准中路 · 抽底开战</button>'
+    ?'<button data-opening="true">瞄准中路 · 齐射开战</button>'
     :mode==='playing'&&king&&ammo
-      ?'<button data-king="true" '+(b.cooldown?'disabled':'')+'>抽底打王</button>':''
+      ?'<button data-king="true" '+(b.cooldown?'disabled':'')+'>齐射打王</button>':''
   html('mission',`<div class="headline"><span class="seal ${run.stage===2?'red':''}">${label}</span><strong>${run.daily?'霜冠王':stageNames[run.stage]}</strong>${opening}</div><p>${caption}</p>`)
   const waiting=mode==='playing'&&b.cooldown>0
   attack.classList.toggle('waiting',waiting)
   attack.classList.toggle('readyPop',mode==='playing'&&!waiting&&now()<readyFlashUntil)
   attack.style.setProperty('--cool',(1-b.cooldown/4)*100+'%')
+  attack.title=mode==='playing'?'Space · 消耗一整垛砖打出备用组合齐射':''
   attack.disabled=mode==='result'||mode==='playing'&&!ammo
-  html('attack',mode==='ready'?(run.stage===0?'开始迎战':'开战')+' '+icon('advance'):waiting?'冷却 '+b.cooldown.toFixed(1)+' 秒':icon('spark')+' 抽底齐射')
+  html('attack',mode==='ready'?(run.stage===0?'开始迎战':'开战')+' '+icon('advance'):waiting?'冷却 '+b.cooldown.toFixed(1)+' 秒':icon('spark')+' 备用齐射')
 }
 function charge(){
   if(mode!=='playing')return
   lastAim={aim:board.lastPick.aimLane,depth:board.lastPick.aimDepth}
-  if(battle.cooldown>0){battle.controls.coolingCombo++;notify('抽底冷却中',530);return}
+  if(battle.cooldown>0){battle.controls.coolingCombo++;notify('备用齐射冷却中',530);return}
   if(!battle.target(lastAim.aim)){
     const nearest=battle.enemies.slice().sort((a,b)=>b.progress-a.progress)[0]
     if(nearest)lastAim={aim:nearest.lane,depth:nearest.progress}
@@ -386,8 +418,28 @@ function charge(){
 }
 
 // ---- First-person tool belt & gap heavy weapons -------------------------------
-function selectTool(tool:FpsTool,silent=false){
+function flashSlot(tool:FpsTool){
+  const slot=document.querySelector<HTMLElement>(`#heavySlots .slot[data-tool="${tool}"]`)
+  if(!slot)return
+  slot.classList.remove('flash')
+  void slot.offsetWidth
+  slot.classList.add('flash')
+}
+function selectTool(tool:FpsTool,silent=false,allowLocked=false){
   if(!TOOL_KEYS.includes(tool))return
+  if(!allowLocked&&tool!=='prybar'&&board){
+    const lane=board.lastPick.aimLane
+    const status=battle.getGapWeapons(lane).find(w=>w.weapon===tool)
+    if(!status?.unlocked){
+      const spec=WEAPON_SPECS[tool]
+      if(!silent){
+        sound.play('block')
+        flashSlot(tool)
+        notify(spec.shortName+'未解锁 · 需'+spec.requirement,1600)
+      }
+      return
+    }
+  }
   activeTool=tool
   board?.setTool(tool)
   if(!silent)sound.play('pick')
@@ -428,8 +480,16 @@ function repairLane(lane:Road){
     if(section.cells[col]?.[row])continue
     if(b.repairBrick({lane,col,row})){
       board?.triggerToolAction('pry')
-      sound.play('pick')
-      notify('修补'+laneNames[lane]+'缺口 · 储备 -1',1100)
+      sound.play('pick',lanePan(lane))
+      if(activeTool!=='prybar'){
+        const stillUnlocked=b.getGapWeapons(lane).find(w=>w.weapon===activeTool)?.unlocked
+        if(!stillUnlocked){
+          selectTool('prybar',true,true)
+          notify('缺口已闭合，切回撬棍 · 备砖 -1',1300)
+          return true
+        }
+      }
+      notify('修补'+laneNames[lane]+'缺口 · 备砖 -1',1100)
       return true
     }
   }
@@ -453,7 +513,7 @@ function primary(pick=board.lastPick){
     const preview=pick.preview??b.getPreview(pick.brick)
     if(b.pullBrick(pick.brick,pick.aimLane,'player')){
       board.triggerToolAction('pry')
-      sound.play('break')
+      sound.play('pry',lanePan(pick.brick.lane))
       if(preview.clusters.length){
         board.controls.addTrauma(.55)
         notify('楔石已抽！半面墙即将倾倒！',1300)
@@ -467,26 +527,42 @@ function primary(pick=board.lastPick){
   board.triggerToolAction('throw')
 }
 
-// ---- Pointer-lock input loop --------------------------------------------------
+// ---- Pointer-lock input loop (with safe unlocked click-vs-drag fallback) -----
 field.addEventListener('contextmenu',e=>e.preventDefault())
 field.addEventListener('pointerdown',e=>{
   if((e.button!==0&&e.button!==2)||panel.open||!live()&&mode!=='ready')return
-  if((e.target as HTMLElement).closest('#lanes'))return
+  if((e.target as HTMLElement).closest('#lanes,#onboarding,#coachBanner'))return
   e.preventDefault()
   sound.unlock()
-  if(mode==='ready'){start();board.controls.lock();return}
-  if(!board.controls.isLocked){
-    // Locking is asynchronous; still answer this click instead of swallowing it.
+  if(mode==='ready'){
+    if(!$('onboarding').hidden)return
+    start(false)
     board.controls.lock()
+    return
+  }
+  if(!board.controls.isLocked){
     if(e.button===2){gapWeapon(board.lastPick.aimLane);return}
-    primary(board.lastPick)
+    pointerDownInfo={button:e.button,x:e.clientX,y:e.clientY}
     return
   }
   if(e.button===2){gapWeapon(board.lastPick.aimLane);return}
   primary(board.lastPick)
 })
-window.addEventListener('pointerup',e=>{if(e.button===0)held=false})
-window.addEventListener('pointercancel',()=>{held=false})
+window.addEventListener('pointerup',e=>{
+  if(e.button===0)held=false
+  if(pointerDownInfo&&e.button===pointerDownInfo.button){
+    const moved=Math.hypot(e.clientX-pointerDownInfo.x,e.clientY-pointerDownInfo.y)
+    pointerDownInfo=undefined
+    if(moved<6&&!board.controls.didDrag&&live()&&!panel.open){
+      board.controls.lock()
+      primary(board.lastPick)
+    }
+  }
+})
+window.addEventListener('pointercancel',()=>{held=false;pointerDownInfo=undefined})
+$('obStart').onclick=()=>{sound.unlock();start(true);board?.controls.lock()}
+$('obSkip').onclick=()=>{sound.unlock();start(false);board?.controls.lock()}
+$('coachSkip').onclick=()=>{tutorial.dismiss();markOnboarded();$('coachBanner').hidden=true}
 $('lanes').innerHTML=roads.map(l=>`<button data-lane="${l}" style="--x:${50+(l-1)*6.3/26*100}%" title="锁定或解除取砖来源"><small>${l+1}</small>${laneNames[l]}<span></span></button>`).join('')
 $('lanes').onclick=e=>{
   const btn=(e.target as HTMLElement).closest<HTMLButtonElement>('button')
@@ -521,7 +597,7 @@ function panelBack(){
     return
   }
   if(panel.classList.contains('summary')&&mode==='result'||panel.classList.contains('rewards'))return
-  if(fromPause&&panel.classList.contains('help')){pausePanel(run);fromPause=false;return}
+  if(fromPause&&(panel.classList.contains('help')||panel.classList.contains('blueprint'))){pausePanel(run);fromPause=false;return}
   closePanel()
   last=lastDraw=0
   requestDraw()
@@ -557,6 +633,7 @@ panel.onclick=e=>{
     case 'export':exportSummary(run,panel.querySelector<HTMLSelectElement>('[name=topic]')?.value);break
     case 'back':panelBack();break
     case 'menu':pausePanel(run);break
+    case 'blueprint':fromPause=fromPause||panel.classList.contains('summary');blueprintPanel(run);break
     case 'help':fromPause=fromPause||panel.classList.contains('summary');helpPanel();break
     case 'notices':credits();break
     case 'confirm':confirmPanel(run.daily);break
@@ -584,6 +661,13 @@ panel.onclick=e=>{
   }
 }
 $('pause').onclick=pause
+$('blueprint').onclick=()=>{
+  if(mode==='loading'||mode==='workshop'||mode==='trial')return
+  esc()
+  board?.controls.unlock()
+  fromPause=false
+  blueprintPanel(run)
+}
 // Quality is shared by the header select, the pause dialog buttons and the 3D renderer.
 let quality:QualityPreset=(localStorage.getItem('wall.siege.quality.v1') as QualityPreset|null)??'high'
 if(!['high','medium','low'].includes(quality))quality='high'
@@ -613,6 +697,10 @@ window.addEventListener('keydown',e=>{
   }
   if(panel.open||e.ctrlKey||e.metaKey||e.altKey||mode==='loading')return
   if(e.code==='Escape'||e.code==='KeyP'){
+    if(e.code==='Escape'&&board?.controls.tacticalMode){
+      board.controls.setTacticalMode(false)
+      return
+    }
     // Esc releases pointer lock natively (never delivered while locked); an explicit pause also unlocks.
     if(board)board.controls.unlock()
     if(mode==='trial')openBench()
@@ -622,10 +710,17 @@ window.addEventListener('keydown',e=>{
   if(mode==='workshop'||mode==='trial'||mode==='result')return
   if(e.code==='Space'){
     e.preventDefault()
-    if(!e.repeat)mode==='ready'?start():gapWeapon()
+    if(!e.repeat)mode==='ready'?start(!$('onboarding').hidden):gapWeapon()
     return
   }
   if(e.repeat)return
+  if(e.code==='KeyM'){fpsHud.toggleMinimap();return}
+  if(e.code==='KeyB'){
+    if(mode==='ready'||mode==='playing'){
+      esc();board?.controls.unlock();fromPause=false;blueprintPanel(run)
+    }
+    return
+  }
   if(e.code==='KeyF')gapWeapon()
   if(e.code==='KeyR')repairLane(board.lastPick.aimLane)
   if(e.code==='KeyQ')lock()
@@ -709,11 +804,19 @@ function draw(t:number){
   if(alertUntil&&t>=alertUntil){alertUntil=0;$('alert').textContent='';previousHUD=''}
   const delta=Math.min(.2,Math.max(0,last?(t-last)/1000:0))
   last=t
-  // Shift tactical slow motion scales the fixed-step accumulator, keeping the
-  // simulation deterministic (same ticks, just slower wall-clock).
-  const slow=live()&&board.controls.slowMoActive
+  // Shift tactical slow motion (or tutorial soft slow-mo) scales the fixed-step accumulator,
+  // keeping the simulation deterministic (same ticks, just slower wall-clock).
+  const tut=mode==='playing'?tutorial.update(battle,t):{active:false,step:'done' as const,text:'',softSlowMo:false}
+  const coachEl=$('coachBanner')
+  coachEl.hidden=!tut.active
+  if(tut.active){
+    const textEl=coachEl.querySelector('.coachText')!
+    if(textEl.textContent!==tut.text)textEl.textContent=tut.text
+    if(tut.step==='observe_and_defend'&&!onboarded)markOnboarded()
+  }
+  const slow=live()&&(board.controls.slowMoActive||tut.softSlowMo)
   if(live()&&t>=hitstopUntil){
-    accumulator+=delta*hz*(slow?.3:1)
+    accumulator+=delta*hz*(board.controls.slowMoActive?.3:tut.softSlowMo?.45:1)
     while(accumulator>=1&&live()){
       accumulator--
       tick()
@@ -728,38 +831,51 @@ function draw(t:number){
   for(const effect of b.effects){
     if(effect.frame>visualFrame||heard.has(effect))continue
     heard.add(effect)
-    if(effect.kind==='jump'||effect.kind==='push')sound.play('bounce')
-    if(effect.kind==='freeze')sound.play('freeze')
-    if(effect.kind==='pull')sound.play('pull')
-    if(effect.kind==='block')sound.play('block')
+    const pan=lanePan(effect.at.lane)
+    if(effect.kind==='jump'||effect.kind==='push')sound.play('bounce',pan)
+    if(effect.kind==='freeze')sound.play('freeze',pan)
+    if(effect.kind==='pull')sound.play('pull',pan)
+    if(effect.kind==='block')sound.play('block',pan)
     if(effect.kind==='phase'){
       board.controls.addTrauma(.75)
-      sound.play('phase')
+      sound.play('phase',pan)
+      fpsHud.triggerHitmarker('crit')
       notify('铁冠王护甲碎裂！趁震晕集火输出！',2000)
       if(!reduced.matches&&mode==='playing')hitstopUntil=Math.max(hitstopUntil,t+42)
     }
-    if(effect.kind==='pierce'&&t-lastAuto>65){sound.play('heavy');lastAuto=t}
-    if(effect.kind==='crash'){board.controls.addTrauma(.48);sound.play('break')}
-    if(effect.kind==='breach'){board.controls.addTrauma(.92);sound.play('breach')}
+    if(effect.kind==='pierce'&&t-lastAuto>65){sound.play('heavy',pan);fpsHud.triggerHitmarker('crit');lastAuto=t}
+    if(effect.kind==='crash'){board.controls.addTrauma(.48);sound.play('break',pan)}
+    if(effect.kind==='breach'){board.controls.addTrauma(.92);sound.play('breach',pan)}
     if(effect.kind==='blast'){
       board.controls.addTrauma(.62)
-      sound.play('blast')
+      sound.play('blast',pan)
+      fpsHud.triggerHitmarker('crit')
       if(!reduced.matches&&mode==='playing')hitstopUntil=Math.max(hitstopUntil,t+30)
     }
-    if(effect.kind==='hit'&&t-lastAuto>68){lastAuto=t;sound.play('hit')}
+    if(effect.kind==='hit'){
+      fpsHud.triggerHitmarker(effect.fatal?'kill':'hit')
+      if(t-lastAuto>68){lastAuto=t;sound.play('hit',pan)}
+    }
     // Tactical structure effects: cracking masonry warns, collapses and heavy weapons thunder.
-    if(effect.kind==='crack'){board.controls.addTrauma(.2);sound.play('warning')}
-    if(effect.kind==='collapse'){board.controls.addTrauma(.8);sound.play('blast')}
-    if(effect.kind==='ballista'||effect.kind==='mortar'){board.controls.addTrauma(.35);sound.play('heavy')}
-    if(effect.kind==='oil'||effect.kind==='flame')sound.play('blast')
-    if(effect.kind==='intrude'){board.controls.addTrauma(.5);sound.play('warning');notify('警报！快兵从缺口突入马道！',1600)}
-    if(effect.kind==='repair')sound.play('pick')
+    if(effect.kind==='crack'){board.controls.addTrauma(.2);sound.play('crack',pan)}
+    if(effect.kind==='collapse'){board.controls.addTrauma(.8);sound.play('collapse',pan);fpsHud.triggerHitmarker('crit')}
+    if(effect.kind==='ballista'||effect.kind==='mortar'){board.controls.addTrauma(.35);sound.play('heavy',pan)}
+    if(effect.kind==='oil'||effect.kind==='flame')sound.play('blast',pan)
+    if(effect.kind==='intrude'){board.controls.addTrauma(.5);sound.play('intrude',pan);notify('警报！快兵从缺口突入马道！',1600)}
+    if(effect.kind==='repair')sound.play('pick',pan)
   }
   refresh()
   const elapsed=lastDraw?Math.min(.16,(t-lastDraw)/1000):0
   lastDraw=t
   const pick=board.lastPick
-  if(mode==='playing')lastAim={aim:pick.aimLane,depth:pick.aimDepth}
+  if(mode==='playing'){
+    lastAim={aim:pick.aimLane,depth:pick.aimDepth}
+    // Keep viewmodel honest: if aiming at a lane where active weapon is locked, return to prybar.
+    if(activeTool!=='prybar'&&!b.getGapWeapons(pick.aimLane).find(w=>w.weapon===activeTool)?.unlocked){
+      selectTool('prybar',true,true)
+    }
+  }
+  document.body.classList.toggle('tactical',board.controls.tacticalMode)
   board.render(b,elapsed,{
     aim:pick.aimLane,
     ready:mode==='ready',
@@ -768,17 +884,24 @@ function draw(t:number){
     hoveredBrick:pick.brick,
     hoveredPreview:pick.preview,
     activeTool,
-    slowMoActive:board.controls.slowMoActive,
+    slowMoActive:board.controls.slowMoActive||tut.softSlowMo,
     quality
   })
+  const pos=board.controls.position3D
   fpsHud.update(b,board.lastPick,{
     activeTool,
     locked:board.controls.isLocked,
+    lockUnsupported:board.controls.lockUnsupported,
+    hasInteractedUnlocked:board.controls.hasInteractedUnlocked,
     tacticalMode:board.controls.tacticalMode,
+    introOverview:board.controls.introOverview,
+    modalOpen:panel.open,
     slowMoEnergy:board.controls.slowMoEnergy,
-    slowMoActive:board.controls.slowMoActive,
+    slowMoActive:board.controls.slowMoActive||tut.softSlowMo,
     mode,
-    aimLane:board.lastPick.aimLane
+    aimLane:board.lastPick.aimLane,
+    playerX:pos.x,
+    playerYaw:board.controls.yaw
   })
   // Losing pointer lock (Esc) only shows the lock prompt; pausing stays explicit.
   if(board.controls.isLocked!==wasLocked){
@@ -853,10 +976,10 @@ function installDebugHooks(){
     setYawPitch(yaw,pitch){board.controls.setYawPitch(yaw,pitch)},
     lookAtLane(lane){board.controls.lookAtLane(lane)},
     setTactical(on){board.controls.setTacticalMode(on)},
-    setTool(tool){selectTool(tool,true)},
+    setTool(tool){selectTool(tool,true,true)},
     pullHovered(){primary(board.lastPick);return true},
     fireWeapon(id){return fireWeapon(id)},
-    startGame(){start()},
+    startGame(){start(false)},
     openWorkshop(){
       if(!run.daily&&run.stage<2){
         bench=undefined

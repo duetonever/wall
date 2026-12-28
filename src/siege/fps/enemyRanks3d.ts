@@ -3,6 +3,7 @@ import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {actor,box,siegeRam} from '../../render/models'
 import {solid} from '../boardScene'
 import type {Battle,Enemy,Kind} from '../battle'
+import {health} from '../battle'
 import {floor,laneX,wallZ} from './fortress3d'
 import {upgradeToMedievalPBR,type MedievalPBR,type MedievalTextureKind} from './pbr'
 
@@ -223,6 +224,9 @@ class Rig {
   private frost?:T.Mesh
   private crack:T.Mesh
   private danger:T.Mesh
+  private barGroup:T.Group
+  private barBg:T.Mesh
+  private barFill:T.Mesh
   private readonly kind:Kind
 
   constructor(kind:Kind,pbr:PbrLibrary){
@@ -270,10 +274,27 @@ class Rig {
     this.danger.position.y=.04
     this.danger.visible=false
     this.root.add(this.danger)
+    // Compact billboarded overhead HP bar (shown for damaged, armored, or priority units).
+    const heavy=kind==='ram'||kind==='king'||kind==='mantlet'
+    const barColor=kind==='ram'||kind==='king'?0xffb338:kind==='sapper'||kind==='mantlet'?0xb98cf0:kind==='guard'?0x4dc9f0:0xff4d3b
+    this.barGroup=new T.Group()
+    this.barGroup.position.y=(heavy?2.55:2.05)/scale[kind]
+    this.barBg=new T.Mesh(
+      new T.PlaneGeometry(.92,.12),
+      new T.MeshBasicMaterial({color:0x111419,transparent:true,opacity:.8,depthWrite:false})
+    )
+    this.barFill=new T.Mesh(
+      new T.PlaneGeometry(.84,.072),
+      new T.MeshBasicMaterial({color:barColor,depthWrite:false})
+    )
+    this.barFill.position.z=.006
+    this.barGroup.add(this.barBg,this.barFill)
+    this.barGroup.visible=false
+    this.root.add(this.barGroup)
     upgradeToMedievalPBR(this.root)
   }
 
-  pose(e:Enemy,dt:number,elapsed:number,ready:boolean,player:T.Vector3){
+  pose(e:Enemy,dt:number,elapsed:number,ready:boolean,player:T.Vector3,billboardTarget:T.Vector3){
     const inside=e.phase==='inside'
     const hold=e.phase==='hold'
     const flash=e.blink/8
@@ -344,10 +365,21 @@ class Rig {
     const cracked=this.kind==='king'&&(e.armorCrack??0)>0
     this.crack.visible=cracked
     if(cracked)(this.crack.material as T.MeshBasicMaterial).opacity=.22+Math.sin(elapsed*7)*.14
+    const maxHp=Math.max(1,health[this.kind])
+    const ratio=Math.max(0,Math.min(1,e.hp/maxHp))
+    const showBar=e.hp<maxHp||inside||this.kind==='ram'||this.kind==='king'||this.kind==='sapper'||this.kind==='mantlet'||(this.kind==='guard'&&hold)
+    this.barGroup.visible=showBar
+    if(showBar){
+      this.barFill.scale.x=Math.max(.001,ratio)
+      this.barFill.position.x=-.42*(1-ratio)
+      this.barGroup.lookAt(billboardTarget)
+    }
   }
 
   dispose(){
     this.root.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose()})
+    ;(this.barBg.material as T.Material).dispose()
+    ;(this.barFill.material as T.Material).dispose()
     this.root.removeFromParent()
   }
 }
@@ -361,6 +393,8 @@ export class EnemyRanks3D {
   private camera?:T.Camera
   /** Override the point intruders turn toward (defaults to the scene camera). */
   readonly player=new T.Vector3(0,1.6,wallZ+3.4)
+  /** Active rendering camera position that overhead HP bars billboard toward. */
+  readonly billboardTarget=new T.Vector3(0,1.6,wallZ+3.4)
 
   constructor(private scene:T.Scene,private pbr:PbrLibrary){}
 
@@ -378,7 +412,7 @@ export class EnemyRanks3D {
     const player=this.playerPosition()
     for(const [e,r] of [...this.roster]){
       if(!battle.enemies.includes(e)||e.hp<=0){this.release(e,r);continue}
-      r.pose(e,dt,this.clock,ready,player)
+      r.pose(e,dt,this.clock,ready,player,this.billboardTarget)
     }
   }
 

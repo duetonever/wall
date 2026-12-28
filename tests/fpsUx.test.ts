@@ -1,0 +1,259 @@
+import {describe, expect, it} from 'vitest'
+import * as T from 'three'
+import {Battle, hz} from '../src/siege/battle'
+import {lanePan, Sound} from '../src/audio/sound'
+import {TutorialDirector} from '../src/siege/coaching'
+import {fpsStages, stageTemplates} from '../src/siege/stages'
+import {removeBrickAt, syncWallFromStructure} from '../src/siege/structure'
+import {wallDepth, wallZ, floor, FORT_COLLIDERS, brickH} from '../src/siege/fps/fortress3d'
+import {FpsHud, minimapEnemyX, minimapEnemyY} from '../src/siege/fps/hud'
+import {CHARACTER_HALF_HEIGHT, CHARACTER_RADIUS, RapierWorld} from '../src/siege/physics/rapierWorld'
+import type {Wall} from '../src/siege/wall'
+
+const CHARACTER_BOTTOM = CHARACTER_RADIUS + CHARACTER_HALF_HEIGHT
+
+function fullWall(cols = 6): Wall {
+  return [0, 1, 2].map(() =>
+    Array.from({length: cols}, () => Array.from({length: 4}, () => 'stone'))
+  ) as Wall
+}
+
+function makeFakeElement(tag = 'div', dataset: Record<string, string> = {}) {
+  const attrs = new Map<string, string>()
+  const styles = new Map<string, string>()
+  const el = {
+    tagName: tag.toUpperCase(),
+    id: '',
+    dataset,
+    className: '',
+    textContent: '',
+    innerHTML: '',
+    hidden: false,
+    parentElement: null as unknown,
+    style: {
+      setProperty(k: string, v: string) {styles.set(k, v)},
+      getPropertyValue(k: string) {return styles.get(k) ?? ''}
+    },
+    toggleAttribute(attr: string, force?: boolean) {
+      const next = force ?? !attrs.has(attr)
+      if (next) attrs.set(attr, '')
+      else attrs.delete(attr)
+      if (attr === 'hidden') el.hidden = next
+      return next
+    },
+    setAttribute(k: string, v: string) {
+      attrs.set(k, v)
+      if (k === 'class') el.className = v
+    },
+    getAttribute(k: string) {return attrs.get(k) ?? null},
+    classList: {
+      toggle(cls: string, force?: boolean) {
+        const set = new Set(el.className.split(/\s+/).filter(Boolean))
+        const next = force ?? !set.has(cls)
+        if (next) set.add(cls)
+        else set.delete(cls)
+        el.className = [...set].join(' ')
+        return next
+      }
+    },
+    querySelector: () => null,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined
+  }
+  return el
+}
+
+function makeFakeHudDocument() {
+  const map = new Map<string, ReturnType<typeof makeFakeElement>>()
+  const heavyRoot = makeFakeElement('div')
+  heavyRoot.id = 'heavySlots'
+  const slotMap = new Map<string, {root: ReturnType<typeof makeFakeElement>; small: ReturnType<typeof makeFakeElement>; cool: ReturnType<typeof makeFakeElement>}>()
+
+  for (const tool of ['prybar', 'ballista', 'oil', 'fire_lance', 'mortar']) {
+    const root = makeFakeElement('div', {tool})
+    root.parentElement = heavyRoot
+    const small = makeFakeElement('small')
+    const cool = makeFakeElement('i')
+    root.querySelector = ((sel: string) => sel === 'small' ? small : sel === '.cool' ? cool : null) as never
+    slotMap.set(tool, {root, small, cool})
+  }
+  heavyRoot.querySelector = ((sel: string) => {
+    const m = sel.match(/\[data-tool="([^"]+)"\]/)
+    return m ? slotMap.get(m[1])?.root ?? null : null
+  }) as never
+
+  const ids = [
+    '#crosshair', '#crosshairHint', '#hitmarker', '#radar', '#radar header span',
+    '#radar .mmField', '#radar .mmWalls', '#radar .mmPlayer', '#radar .mmZones',
+    '#radar .blips', '#radar .mmThreats', '#edgeAlerts .edge[data-side="left"]',
+    '#edgeAlerts .edge[data-side="right"]', '#slowmoBar', '#slowmoBar .track i',
+    '#tacticalBadge', '#lockPrompt'
+  ]
+  for (const sel of ids) {
+    const el = makeFakeElement('div')
+    el.id = sel
+    map.set(sel, el)
+  }
+  map.set('#heavySlots', heavyRoot)
+
+  const doc = {
+    querySelector: (sel: string) => map.get(sel) ?? null
+  } as unknown as Document
+  return {doc, map, slotMap}
+}
+
+describe('FPS UX regressions & improvements', () => {
+  it('minimap maps progress monotonically downward toward the wall', () => {
+    const far = minimapEnemyY(0)
+    const mid = minimapEnemyY(.5)
+    const foot = minimapEnemyY(1)
+    const inside = minimapEnemyY(1, 'inside', .5)
+    expect(far).toBeLessThan(mid)
+    expect(mid).toBeLessThan(foot)
+    expect(foot).toBeLessThanOrEqual(68)
+    expect(inside).toBeGreaterThan(76)
+
+    expect(minimapEnemyX(0)).toBeLessThan(minimapEnemyX(1))
+    expect(minimapEnemyX(1)).toBeLessThan(minimapEnemyX(2))
+  })
+
+  it('FpsHud WeakMap cache updates all 5 weapon slots independently without collision', () => {
+    const {doc, slotMap} = makeFakeHudDocument()
+    const hud = new FpsHud(doc)
+    const battle = new Battle(fullWall(), fpsStages[0], 5, 0, [], {template: 'standard', structuralMode: true})
+
+    // Carve a 2x4 breach on lane 1: unlocks ballista (0 cost), oil (0 cost), fire_lance (1 reserve), mortar (1 reserve).
+    for (let col = 2; col <= 3; col++) for (let row = 0; row <= 3; row++) {
+      removeBrickAt(battle.structure, {lane: 1, col, row})
+    }
+    syncWallFromStructure(battle.wall, battle.structure)
+    battle.weaponReady.ballista = battle.frame + 75 // 50% cooling
+
+    hud.update(battle, {
+      hitType: 'none', aimLane: 1, aimDepth: 0, worldPoint: new T.Vector3(), distance: Infinity, withinReach: false
+    }, {
+      activeTool: 'prybar', locked: true, tacticalMode: false, slowMoEnergy: 1, slowMoActive: false, mode: 'playing', aimLane: 1
+    })
+
+    expect(slotMap.get('prybar')!.small.textContent).toBe('使用中')
+    expect(slotMap.get('ballista')!.small.textContent).toBe('50%')
+    expect(slotMap.get('ballista')!.cool.style.getPropertyValue('height')).toBe('50%')
+    expect(slotMap.get('oil')!.small.textContent).toBe('豁口 2×4')
+    expect(slotMap.get('oil')!.cool.style.getPropertyValue('height')).toBe('0%')
+    expect(slotMap.get('fire_lance')!.small.textContent).toBe('缺1备砖')
+    expect(slotMap.get('mortar')!.small.textContent).toBe('缺1备砖')
+  })
+
+  it('FORT_COLLIDERS blocks walking through the brick wall while stairs still climb to lookout height', () => {
+    const world = new RapierWorld(FORT_COLLIDERS)
+    try {
+      let pos = new T.Vector3(0, floor + CHARACTER_BOTTOM, wallZ + 2.75)
+      for (let i = 0; i < 120; i++) {
+        pos = world.moveCharacter(pos, new T.Vector3(0, 0, -.1), 1 / 60).pos
+      }
+      // Must stop safely behind the brick courtyard face (wallZ + wallDepth/2).
+      expect(pos.z).toBeGreaterThan(wallZ + wallDepth * .5 + .2)
+
+      // Climb the right tower stairs from rampart bottom to lookout platform.
+      let stairPos = new T.Vector3(10.65, floor + CHARACTER_BOTTOM, wallZ + 3.8)
+      for (let i = 0; i < 120; i++) {
+        stairPos = world.moveCharacter(stairPos, new T.Vector3(0, 0, -.06), 1 / 60).pos
+      }
+      expect(stairPos.y - CHARACTER_BOTTOM).toBeGreaterThan(floor + 2.5)
+      expect(brickH).toBeLessThan(.9)
+    } finally {
+      world.dispose()
+    }
+  })
+
+  it('Stage 1 idle player cannot win with zero kills', () => {
+    const battle = new Battle(fullWall(), fpsStages[0], 5, 0, [], {
+      template: stageTemplates[0],
+      structuralMode: true
+    })
+    for (let t = 0; t < 90 * hz && battle.result === 'playing'; t++) battle.tick({aim: 1})
+    expect(battle.result).toBe('lost')
+  })
+
+  it('TutorialDirector advances cleanly through all 3 steps and releases soft slow-mo after 6s', () => {
+    const battle = new Battle(fullWall(), fpsStages[0], 5, 2, [], {
+      template: stageTemplates[0],
+      structuralMode: true
+    })
+    const dir = new TutorialDirector()
+    dir.start(true)
+
+    // Advance until middle guards reach wall foot (hold).
+    for (let t = 0; t < 10 * hz; t++) {
+      battle.tick({aim: 1})
+      if (battle.enemies.some(e => e.lane === 1 && e.kind === 'guard' && e.phase === 'hold')) break
+    }
+    const s1 = dir.update(battle, 1000)
+    expect(s1.active).toBe(true)
+    expect(s1.step).toBe('pull_keystone')
+    expect(s1.softSlowMo).toBe(true)
+
+    // Soft slow-mo expires after 6s real time so it never traps a player.
+    const s1Late = dir.update(battle, 7500)
+    expect(s1Late.softSlowMo).toBe(false)
+
+    // Pull middle keystone -> advances to fire_ballista.
+    battle.pullBrick({lane: 1, col: 2, row: 1}, 1, 'player')
+    const s2 = dir.update(battle, 7600)
+    expect(s2.step).toBe('fire_ballista')
+
+    // Simulate firing ballista -> advances to observe_and_defend completion banner.
+    battle.weaponReady.ballista = battle.frame + 120
+    const s3 = dir.update(battle, 8000)
+    expect(s3.step).toBe('observe_and_defend')
+
+    // Expires cleanly after 5s.
+    expect(dir.update(battle, 13500).active).toBe(false)
+  })
+
+  it('lanePan maps lanes to stereo field and new audio cues fail gracefully without Web Audio', () => {
+    expect(lanePan(0)).toBeLessThan(0)
+    expect(lanePan(1)).toBe(0)
+    expect(lanePan(2)).toBeGreaterThan(0)
+    const sound = new Sound()
+    expect(() => sound.play('pry', lanePan(0))).not.toThrow()
+    expect(() => sound.play('crack', lanePan(1))).not.toThrow()
+    expect(() => sound.play('collapse', lanePan(2))).not.toThrow()
+    expect(() => sound.play('intrude', lanePan(0))).not.toThrow()
+  })
+
+  it('FpsHud.triggerHitmarker restarts animation classes cleanly', () => {
+    const {doc, map} = makeFakeHudDocument()
+    const hud = new FpsHud(doc)
+    hud.triggerHitmarker('hit')
+    expect(map.get('#hitmarker')!.className).toBe('show hit')
+    hud.triggerHitmarker('crit')
+    expect(map.get('#hitmarker')!.className).toBe('show crit')
+    hud.triggerHitmarker('kill')
+    expect(map.get('#hitmarker')!.className).toBe('show kill')
+  })
+
+  it('renderBlueprintHtml renders all 3 lanes, element badges, and weapon unlock pills', async () => {
+    const prevDoc = (globalThis as {document?: unknown}).document
+    ;(globalThis as {document?: unknown}).document = {getElementById: () => makeFakeElement('dialog')}
+    try {
+      const {renderBlueprintHtml} = await import('../src/siege/panels')
+      const battle = new Battle(fullWall(), fpsStages[0], 5, 0, [], {
+        template: 'overhang_trap',
+        structuralMode: true
+      })
+      const html = renderBlueprintHtml(battle, '测试蓝图')
+      expect(html).toContain('测试蓝图')
+      expect(html).toContain('左路')
+      expect(html).toContain('中路')
+      expect(html).toContain('右路')
+      expect(html).toContain('悬')
+      expect(html).toContain('楔')
+      expect(html).toContain('床弩')
+      expect(html).toContain('滚油')
+    } finally {
+      if (prevDoc === undefined) delete (globalThis as {document?: unknown}).document
+      else (globalThis as {document?: unknown}).document = prevDoc
+    }
+  })
+})

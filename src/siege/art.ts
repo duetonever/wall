@@ -6,15 +6,20 @@ export const $=<T extends HTMLElement=HTMLElement>(id:string)=>document.getEleme
 export const icon=(name:string)=>`<svg aria-hidden="true"><use href="#${name}"/></svg>`
 export const laneNames=['左路','中路','右路']
 export const stageNames=['登陆战','双翼突袭','铁冠王','重甲潮']
-export const intros=['瞄准敌群按住连投，右键抽底打穿中路。','注意两翼的快兵，用抽底压住成群来敌。','击破中路铁冠王，守住两翼，战后自由砌墙。','中路重甲集结，用你刚砌好的组合迎击。']
+export const intros=[
+  '先抽中路金色楔石砸扁盾阵，再借缺口床弩击破中场工兵。',
+  '攻城锤撞击悬挑可引爆自毁，防两翼快兵穿洞突入马道。',
+  '外塌重砖可震裂铁冠王护甲，趁破甲借缺口重武集火。',
+  '三路重甲集结，结合工坊结构与缺口重武守住城门。'
+]
 export const mini=(pile:Stack)=>`<div class="mini" title="${pile.map(b=>blockNames[b]).join('、')}">${pile.map(k=>`<i class="${k}"></i>`).join('')}</div>`
 export const prizes:Record<Reward,{name:string;tag:string;desc:string}>={
-  shards:{name:'碎石阵',tag:'升级',desc:'每次抽底多射出 3 枚碎石，自动追击最接近城墙的敌人。'},
-  spring:{name:'弹簧砖 × 4',tag:'特效砖',desc:'优先装入外垛。单投能击退，放在底砖上方让主弹跳到邻路。'},
-  double:{name:'双重投掷',tag:'升级',desc:'每连投 4 次，追加一发相同的砖，不额外消耗城墙。'},
-  salvage:{name:'回收架',tag:'升级',desc:'每击破 6 个敌人，回收 1 块石砖，自动补到最薄的一路。'},
-  bomb:{name:'火药砖 × 4',tag:'特效砖',desc:'优先装入外垛。单投炸一片，放在底砖上方可追加爆炸。'},
-  repair:{name:'工兵队',tag:'补给',desc:'追加 20 块石砖，城门恢复 1 点耐久。满墙后存入本章备用。'}
+  shards:{name:'碎石阵',tag:'升级',desc:'备用齐射（Space）多射出 3 枚碎石，自动追击最接近城墙的敌人。'},
+  spring:{name:'弹簧砖 × 4',tag:'特效砖',desc:'优先补充至外侧垛位。单投可击退敌人，齐射上层可跳击邻路。'},
+  double:{name:'双重投掷',tag:'升级',desc:'每连续投掷 4 次追加一发相同砖石，不额外消耗城墙砖块。'},
+  salvage:{name:'回收架',tag:'升级',desc:'每击破 6 名敌人回收 1 块备砖，自动补入最薄的一路或储备。'},
+  bomb:{name:'火药砖 × 4',tag:'特效砖',desc:'优先补充至外侧垛位。单投引发范围爆炸，齐射上层可追加爆炸。'},
+  repair:{name:'工兵队',tag:'补给',desc:'补充 20 块石砖并恢复 1 点城门耐久，溢出部分存入备用砖（可供重武与 R 补墙）。'}
 }
 const front:Record<Block,string>={ice:'#73dcff',magnet:'#be93f0',stone:'#a2bcc8',spring:'#42c397',heavy:'#e35634',bomb:'#f8a334'}
 const top:Record<Block,string>={ice:'#defaff',magnet:'#edd6ff',stone:'#e4f1f4',spring:'#a2ffd1',heavy:'#ff976c',bomb:'#ffde74'}

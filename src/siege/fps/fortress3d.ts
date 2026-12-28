@@ -3,7 +3,6 @@ import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import type {Road} from '../../core/types'
 import type {Element} from '../contracts'
 import {
-  brickH,
   brickW,
   wallDepth,
   wallZ,
@@ -17,7 +16,9 @@ import {
   type MedievalTextureSet
 } from './pbr'
 
-export {brickH, brickW, lookout, wallDepth, wallZ}
+/** FPS-local brick height (slightly lower than classic 0.97m so battlement sightlines clear enemy banners). */
+export const brickH = .78
+export {brickW, lookout, wallDepth, wallZ}
 export const laneX: number[] = [-6.3, 0, 6.3]
 export const floor = .17
 export const OVERHANG_PROJECTION = .42
@@ -73,12 +74,16 @@ function createFortColliders(): ColliderBox[] {
     // Exact inner walking surface: x [-11.5,11.5], z [wallZ+.65,wallZ+4.4].
     solidFromTop(0, floor, -.23, wallZ + 2.525, 11.5, 1.875, 'rampart'),
     // Continuous rear guard: there is no invisible safety floor beyond it.
-    {cx: 0, cy: floor + .43, cz: wallZ + 4.55, hx: 11.5, hy: .43, hz: .18, kind: 'parapet'}
+    {cx: 0, cy: floor + .43, cz: wallZ + 4.55, hx: 11.5, hy: .43, hz: .18, kind: 'parapet'},
+    // Invisible front body-blocking barrier across the 3 brick lanes so the player cannot
+    // walk through the wall or clip into bricks (kept out of staticOccluders so rays pass).
+    // Stops at |x| = 9.6 so the side tower stairs at x = ±10.65 remain open.
+    {cx: 0, cy: floor + 1.15, cz: wallZ + wallDepth * .5 + .26, hx: 9.6, hy: 1.15, hz: .14, kind: 'parapet'}
   ]
 
   const pierWidth = 1.65
   for (const x of [-9.45, -3.15, 3.15, 9.45]) {
-    boxes.push({cx: x, cy: 2.19, cz: wallZ + .14, hx: pierWidth * .5, hy: 2.14, hz: 1.095, kind: 'wall'})
+    boxes.push({cx: x, cy: 1.9, cz: wallZ + .14, hx: pierWidth * .5, hy: 1.85, hz: 1.095, kind: 'wall'})
   }
 
   const steps = 10
@@ -319,17 +324,30 @@ export function buildMedievalFortressScene(
     box(root, darkStone, -11.05 + i * .79, floor + .16, wallZ + 4.35, .055, .23, .04, false)
   }
 
-  // Four masonry piers are visibly tied together with forged iron bands.
+  // Four masonry piers with eye-level embrasure observation windows & forged iron bars.
   for (const x of [-9.45, -3.15, 3.15, 9.45]) {
-    staticOccluders.push(box(root, stone, x, 2.19, wallZ + .14, 1.65, 4.28, 2.19))
-    box(root, darkStone, x, .35, wallZ + .14, 1.78, .42, 2.34)
-    for (const y of [.78, 2.05, 3.65]) {
-      box(root, brickMaterials.pier, x, y, wallZ + .14, 1.71, .13, 2.25)
-    }
-    box(root, darkStone, x, 4.3, wallZ + .14, 1.87, .23, 2.43)
+    // Lower pedestal (y: 0..1.38)
+    staticOccluders.push(box(root, stone, x, .69, wallZ + .14, 1.65, 1.38, 2.19))
+    box(root, darkStone, x, .26, wallZ + .14, 1.78, .38, 2.34)
+    box(root, brickMaterials.pier, x, .76, wallZ + .14, 1.71, .12, 2.25)
+    // Eye-level embrasure window (y: 1.38..2.26, clear opening 0.65m wide)
     for (const side of [-1, 1]) {
-      box(root, iron, x + side * .54, 2.2, wallZ + 1.255, .075, 2.45, .045)
+      staticOccluders.push(box(root, stone, x + side * .575, 1.82, wallZ + .14, .5, .88, 2.19))
+      // Forged vertical framing straps on the jambs
+      box(root, iron, x + side * .58, 1.9, wallZ + 1.255, .075, 2.2, .045)
     }
+    // Sill & lintel trim + thin vertical iron window bars (see-through!)
+    box(root, darkStone, x, 1.37, wallZ + .14, .72, .07, 2.24, false)
+    box(root, darkStone, x, 2.27, wallZ + .14, .72, .07, 2.24, false)
+    for (const dx of [-.16, .16]) {
+      box(root, iron, x + dx, 1.82, wallZ - .18, .052, .88, .07, false)
+    }
+    // Upper pier cap (y: 2.26..3.68) matching the 3.29m FPS brick wall height
+    staticOccluders.push(box(root, stone, x, 2.97, wallZ + .14, 1.65, 1.42, 2.19))
+    for (const y of [2.52, 3.22]) {
+      box(root, brickMaterials.pier, x, y, wallZ + .14, 1.71, .12, 2.25)
+    }
+    box(root, darkStone, x, 3.74, wallZ + .14, 1.87, .23, 2.43)
   }
 
   // Ten broad solid steps on either side climb directly to each lookout.

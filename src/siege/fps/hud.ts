@@ -1,38 +1,65 @@
 import type {Road} from '../../core/types'
 import {roads} from '../../core/types'
 import type {Battle, Enemy} from '../battle'
-import {WEAPON_SPECS, type FpsTool, type WeaponId} from '../contracts'
+import {ELEMENT_NAMES, WEAPON_SPECS, type FpsTool, type WeaponId} from '../contracts'
+import {hasBreachRisk} from '../structure'
 import type {PickResult} from './brickPicker'
 
 export interface FpsHudState {
   activeTool: FpsTool
   locked: boolean
+  lockUnsupported?: boolean
+  hasInteractedUnlocked?: boolean
   tacticalMode: boolean
+  introOverview?: boolean
+  modalOpen?: boolean
   slowMoEnergy: number
   slowMoActive: boolean
   mode: string
   aimLane: Road
+  playerX?: number
+  playerYaw?: number
 }
 
 const WEAPONS: WeaponId[] = ['ballista', 'oil', 'fire_lance', 'mortar']
 const TOOLS: FpsTool[] = ['prybar', ...WEAPONS]
 const LANE_NAMES: Record<Road, string> = {0: '左路', 1: '中路', 2: '右路'}
-/** Radar lane bearings (CSS rotate degrees, clockwise from +x, screen y down). */
-const LANE_ANGLE: Record<Road, number> = {0: 210, 1: 270, 2: 330}
-const RADAR_INTERVAL = 100 // 10 Hz
+const MINIMAP_INTERVAL = 80 // ~12.5 Hz
 
 const clamp01 = (n: number) => Math.max(0, Math.min(1, n))
 
 /**
+ * Pure helper mapping enemy approach progress [0..1] to top-down minimap Y% inside
+ * the battlefield band (6% far spawn -> 68% wall foot). Strictly monotonic downward.
+ */
+export function minimapEnemyY(progress: number, phase?: Enemy['phase'], insideProgress = 0): number {
+  if (phase === 'inside') return 78 + clamp01(insideProgress) * 16
+  return 6 + clamp01(progress) * 62
+}
+
+/** Pure helper mapping lane + horizontal offset to minimap X%. */
+export function minimapEnemyX(lane: Road, offset = 0): number {
+  const laneCenter = (lane + .5) / 3 * 100
+  return Math.max(5, Math.min(95, laneCenter + offset * 4.5))
+}
+
+/**
  * Drives every first-person HUD element in siege.html.
- * Every DOM write goes through a key-diff cache so unchanged values never touch the DOM.
+ * Uses a WeakMap keyed by HTMLElement instance so sibling elements can never collide.
  */
 export class FpsHud {
-  private readonly cache = new Map<string, string>()
+  private readonly cache = new WeakMap<HTMLElement, Map<string, string>>()
   private readonly crosshair: HTMLElement
   private readonly crosshairHint: HTMLElement
-  private readonly radarArcs: HTMLElement[]
-  private readonly blips: HTMLElement
+  private readonly hitmarker: HTMLElement | null
+  private readonly radar: HTMLElement
+  private readonly minimapField: HTMLElement
+  private readonly minimapWalls: HTMLElement
+  private readonly minimapPlayer: HTMLElement
+  private readonly minimapZones: HTMLElement
+  private readonly minimapBlips: HTMLElement
+  private readonly minimapThreats: HTMLElement
+  private readonly minimapHeader: HTMLElement
   private readonly edges: Record<'left' | 'right', HTMLElement>
   private readonly slots = new Map<FpsTool, {root: HTMLElement; small: HTMLElement; cool: HTMLElement | null}>()
   private readonly slowmoBar: HTMLElement
@@ -40,6 +67,7 @@ export class FpsHud {
   private readonly tacticalBadge: HTMLElement
   private readonly lockPrompt: HTMLElement
   private lastRadar = -Infinity
+  private collapsed = false
 
   constructor(private readonly doc: Document = document) {
     const q = <T extends HTMLElement>(selector: string) => {
@@ -49,9 +77,15 @@ export class FpsHud {
     }
     this.crosshair = q('#crosshair')
     this.crosshairHint = q('#crosshairHint')
-    this.radarArcs = [0, 1, 2].map(lane =>
-      q<HTMLElement>(`#radar .arcs i[data-lane="${lane}"]`))
-    this.blips = q('#radar .blips')
+    this.hitmarker = doc.querySelector<HTMLElement>('#hitmarker')
+    this.radar = q('#radar')
+    this.minimapHeader = q('#radar header span')
+    this.minimapField = q('#radar .mmField')
+    this.minimapWalls = q('#radar .mmWalls')
+    this.minimapPlayer = q('#radar .mmPlayer')
+    this.minimapZones = q('#radar .mmZones')
+    this.minimapBlips = q('#radar .blips')
+    this.minimapThreats = q('#radar .mmThreats')
     this.edges = {left: q('#edgeAlerts .edge[data-side="left"]'), right: q('#edgeAlerts .edge[data-side="right"]')}
     const slots = q('#heavySlots')
     for (const tool of TOOLS) {
@@ -68,12 +102,21 @@ export class FpsHud {
     this.lockPrompt = q('#lockPrompt')
   }
 
-  // --- key-diff primitives -------------------------------------------------
+  // --- WeakMap key-diff primitives (collision-free) -------------------------
+
+  private slotCache(el: HTMLElement): Map<string, string> {
+    let map = this.cache.get(el)
+    if (!map) {
+      map = new Map()
+      this.cache.set(el, map)
+    }
+    return map
+  }
 
   private setAttr(el: HTMLElement, attr: string, value: string): void {
-    const key = `${el.id}|${el.dataset.tool ?? ''}|${attr}`
-    if (this.cache.get(key) === value) return
-    this.cache.set(key, value)
+    const map = this.slotCache(el)
+    if (map.get(attr) === value) return
+    map.set(attr, value)
     if (attr === 'hidden') el.toggleAttribute('hidden', value === '1')
     else if (attr === 'class') el.className = value
     else el.setAttribute(attr, value)
@@ -88,31 +131,66 @@ export class FpsHud {
   }
 
   private setText(el: HTMLElement, text: string): void {
-    const key = `${el.id}|${el.dataset.side ?? el.dataset.lane ?? el.dataset.tool ?? ''}|text`
-    if (this.cache.get(key) === text) return
-    this.cache.set(key, text)
+    const map = this.slotCache(el)
+    if (map.get('text') === text) return
+    map.set('text', text)
     el.textContent = text
   }
 
-  private setStyle(el: HTMLElement, prop: 'width' | 'height', value: string): void {
-    const key = `${el.id}|${el.dataset.tool ?? ''}|${prop}`
-    if (this.cache.get(key) === value) return
-    this.cache.set(key, value)
+  private setHtml(el: HTMLElement, html: string): void {
+    const map = this.slotCache(el)
+    if (map.get('html') === html) return
+    map.set('html', html)
+    el.innerHTML = html
+  }
+
+  private setStyle(el: HTMLElement, prop: 'width' | 'height' | 'left' | 'transform', value: string): void {
+    const map = this.slotCache(el)
+    const key = `style:${prop}`
+    if (map.get(key) === value) return
+    map.set(key, value)
     el.style.setProperty(prop, value)
   }
 
   // --- public API ------------------------------------------------------------
 
+  toggleMinimap(): void {
+    this.collapsed = !this.collapsed
+    this.radar.classList.toggle('collapsed', this.collapsed)
+    this.setText(this.minimapHeader, this.collapsed ? '小地图 (M)' : '三路战术图 · M')
+  }
+
+  triggerHitmarker(kind: 'hit' | 'crit' | 'kill'): void {
+    const el = this.hitmarker
+    if (!el) return
+    el.className = ''
+    // Force reflow when available so rapid hits restart the pop animation.
+    if (typeof (el as {offsetWidth?: number}).offsetWidth === 'number') void el.offsetWidth
+    el.className = `show ${kind}`
+  }
+
   update(battle: Battle, pick: PickResult, state: FpsHudState): void {
-    this.updateCrosshair(pick)
-    this.updateRadar(battle, state.aimLane)
+    const hideCrosshair = state.tacticalMode || !!state.modalOpen || !!state.introOverview
+    this.setHidden(this.crosshair, hideCrosshair)
+    this.setHidden(this.crosshairHint, hideCrosshair)
+    if (!hideCrosshair) this.updateCrosshair(battle, pick)
+
+    this.updateMinimap(battle, pick, state)
     this.updateEdgeAlerts(battle, state.aimLane)
     this.updateHeavySlots(battle, state)
+
     this.setClass(this.slowmoBar, state.slowMoActive ? 'active' : '')
+    this.setHidden(this.slowmoBar, !!state.introOverview || !!state.modalOpen)
     this.setStyle(this.slowmoFill, 'width', `${Math.round(clamp01(state.slowMoEnergy) * 100)}%`)
     this.setHidden(this.tacticalBadge, !state.tacticalMode)
-    const showLock = (state.mode === 'playing' || state.mode === 'trial') && !state.locked && !state.tacticalMode
-    this.setHidden(this.lockPrompt, !showLock)
+
+    const inActivePlay = state.mode === 'playing' || state.mode === 'trial'
+    const hideLock = !inActivePlay || state.locked || state.tacticalMode || !!state.modalOpen || !!state.introOverview
+      || (!!state.lockUnsupported && !!state.hasInteractedUnlocked)
+    this.setHidden(this.lockPrompt, hideLock)
+    if (!hideLock && state.lockUnsupported) {
+      this.setHtml(this.lockPrompt, '<b>无锁模式</b><span>拖拽画面/方向键转视角 · 点击撬砖 · 右键重武</span>')
+    }
   }
 
   /** Click a heavy slot (or the prybar slot) to switch tools. Returns an unbind function. */
@@ -132,7 +210,7 @@ export class FpsHud {
 
   // --- crosshair ----------------------------------------------------------------
 
-  private updateCrosshair(pick: PickResult): void {
+  private updateCrosshair(battle: Battle, pick: PickResult): void {
     let kind = 'safe'
     let hint = ''
     let hintClass = ''
@@ -140,26 +218,32 @@ export class FpsHud {
     if (pick.hitType === 'enemy' && pick.enemy) {
       kind = 'enemy'
       hint = this.enemyHint(pick.enemy)
-    } else if (pick.hitType === 'brick' && pick.preview) {
+    } else if (pick.hitType === 'brick' && pick.brick && pick.preview) {
+      const cell = battle.structure[pick.brick.lane]?.cells[pick.brick.col]?.[pick.brick.row]
+      const tag = cell && cell.element !== 'plain' ? `[${ELEMENT_NAMES[cell.element]}] ` : ''
       const preview = pick.preview
       if (preview.stressLevel === 'collapse_out') {
         kind = 'collapse_out'
-        hint = `外塌 ${preview.outwardCount} 砖 · 预计伤害 ${preview.estimatedDamage}`
+        hint = `${tag}外塌 ${preview.outwardCount} 砖 · 预计伤害 ${preview.estimatedDamage}`
         if (preview.triggersCharge) hint += ' · 引爆火药'
         hintClass = 'out'
       } else if (preview.stressLevel === 'collapse_in') {
         kind = 'collapse_in'
-        hint = `内塌警示：${preview.inwardCount} 砖向马道坠落，伤及自身`
+        hint = `${tag}内塌警示：${preview.inwardCount} 砖向马道坠落`
         hintClass = 'in'
       } else if (preview.stressLevel === 'warn') {
-        hint = `普通撬砖：结构吃紧，再抽恐引发坍塌`
+        hint = `${tag}撬砖预警：结构吃紧，再抽恐引发坍塌`
+      } else if (cell?.element === 'overhang') {
+        hint = `${tag}抽断下方楔石可外塌砸敌`
+      } else if (cell?.element === 'pier') {
+        hint = `${tag}承重柱 · 左键撬除可拆开旁侧支撑`
       } else {
-        hint = '普通撬砖：左键抽出，塌落可砸向来敌'
+        hint = `${tag}普通撬砖：左键抽出开缺口`
       }
     } else if (pick.hitType === 'brick') {
       hint = '普通撬砖：左键抽出'
     } else if (pick.aimDepth > .55) {
-      hint = '城外目标：连投砖石或切换缺口重武'
+      hint = '城外目标：连投砖石或按右键/F 发重武'
     }
 
     this.setClass(this.crosshair, kind)
@@ -168,49 +252,91 @@ export class FpsHud {
   }
 
   private enemyHint(enemy: Enemy): string {
-    if (enemy.phase === 'inside') return '贴脸清剿：突入快兵已上马道，立即清除'
+    if (enemy.phase === 'inside') return '贴脸清剿：突入快兵已上马道，左键清除'
     if (enemy.kind === 'sapper' || enemy.kind === 'mantlet') {
       return enemy.phase === 'hold'
-        ? `${enemy.kind === 'sapper' ? '工兵' : '盾车'}正在拆墙：撬塌上方砖体或用重武`
-        : `${enemy.kind === 'sapper' ? '工兵' : '盾车'}逼近：预抽悬挑/火药砖候敌`
+        ? `${enemy.kind === 'sapper' ? '工兵' : '盾车'}拆墙中：按右键/F 借缺口床弩点杀`
+        : `${enemy.kind === 'sapper' ? '工兵' : '盾车'}逼近：准备缺口重武拦截`
     }
-    if (enemy.kind === 'ram') return enemy.progress > .8 ? '攻城锤撞墙在即：撬塌正上方砖体' : '攻城锤逼近：城外连投或重武拦截'
-    if (enemy.kind === 'king') return '铁冠王：城外连投或重武，优先触发坍塌'
-    if (enemy.shield) return '持盾敌兵：连投或重武可破盾'
-    return '城外来敌：连投砖石或切换缺口重武'
+    if (enemy.kind === 'ram') return enemy.progress > .75 ? '攻城锤撞墙在即：撬塌悬挑/楔石或齐射' : '攻城锤逼近：连投或重武拦截'
+    if (enemy.kind === 'king') return '铁冠王：外塌破甲后重武集火'
+    if (enemy.shield) return '持盾敌兵：用外塌倒塌或重武破盾'
+    return '城外来敌：左键连投或右键/F 发重武'
   }
 
-  // --- radar --------------------------------------------------------------------
+  // --- rectangular 3-lane tactical minimap ------------------------------------
 
-  private updateRadar(battle: Battle, aimLane: Road): void {
+  private updateMinimap(battle: Battle, pick: PickResult, state: FpsHudState): void {
     const now = performance.now()
-    if (now - this.lastRadar < RADAR_INTERVAL) return
+    if (now - this.lastRadar < MINIMAP_INTERVAL) return
     this.lastRadar = now
 
-    for (const lane of roads) {
-      this.setClass(this.radarArcs[lane]!, lane === aimLane ? 'hot' : '')
-    }
+    // Lane highlight columns
+    const laneHtml = roads.map(lane => {
+      const holdGuards = battle.enemies.filter(e => e.lane === lane && e.kind === 'guard' && e.phase === 'hold' && e.hp > 0).length
+      const hasRam = battle.enemies.some(e => e.lane === lane && e.kind === 'ram' && e.hp > 0)
+      const hot = lane === state.aimLane ? 'hot' : ''
+      const alert = holdGuards >= 2 ? 'holdAlert' : hasRam ? 'ramAlert' : ''
+      return `<i class="laneCol ${hot} ${alert}" data-lane="${lane}"><em>${LANE_NAMES[lane]}</em></i>`
+    }).join('')
+    this.setHtml(this.minimapField, laneHtml)
 
+    // Wall masonry health & breach bars (y: 68..76%)
+    const wallHtml = roads.map(lane => {
+      const section = battle.structure[lane]
+      let bricks = 0
+      const maxBricks = Math.max(1, section.cols * section.rows)
+      for (let c = 0; c < section.cols; c++) for (let r = 0; r < section.rows; r++) if (section.cells[c]?.[r]) bricks++
+      const pct = Math.round(bricks / maxBricks * 100)
+      const breach = hasBreachRisk(section)
+      return `<span class="wallBar ${breach ? 'breach' : ''} ${lane === state.aimLane ? 'hot' : ''}"><i style="width:${pct}%"></i><b>${bricks}</b></span>`
+    }).join('')
+    this.setHtml(this.minimapWalls, wallHtml)
+
+    // Predicted outward collapse crush zone overlay
+    let zoneHtml = ''
+    if (pick.preview?.stressLevel === 'collapse_out') {
+      for (const cluster of pick.preview.clusters) {
+        if (cluster.direction !== 'outward') continue
+        const top = minimapEnemyY(cluster.minProgress)
+        const bottom = minimapEnemyY(cluster.maxProgress)
+        const left = cluster.lane / 3 * 100 + 2
+        zoneHtml += `<i class="crushZone" style="left:${left.toFixed(1)}%;top:${top.toFixed(1)}%;height:${Math.max(5, bottom - top).toFixed(1)}%"></i>`
+      }
+    }
+    this.setHtml(this.minimapZones, zoneHtml)
+
+    // Enemy blips moving top (far) -> bottom (wall foot)
     const parts: string[] = []
     for (const e of battle.enemies) {
       if (e.hp <= 0) continue
-      const angle = LANE_ANGLE[e.lane] * Math.PI / 180
-      const radius = e.phase === 'inside' ? 4 : 12 + clamp01(e.progress) * 34
-      const x = 50 + Math.cos(angle) * radius / 1.32
-      const y = 50 + Math.sin(angle) * radius / 1.32
+      const x = minimapEnemyX(e.lane, e.offset)
+      const y = minimapEnemyY(e.progress, e.phase, e.insideProgress)
       const classes = [
-        (e.kind === 'ram' || e.kind === 'king' || e.kind === 'mantlet') && e.phase !== 'inside' ? 'ram' : '',
+        'blip',
+        e.kind,
         e.phase === 'inside' ? 'inside' : '',
         e.phase === 'hold' ? 'hold' : ''
       ].filter(Boolean).join(' ')
       parts.push(`<i class="${classes}" style="left:${x.toFixed(1)}%;top:${y.toFixed(1)}%"></i>`)
     }
-    const html = parts.join('')
-    const key = '#radar|blips|html'
-    if (this.cache.get(key) !== html) {
-      this.cache.set(key, html)
-      this.blips.innerHTML = html
+    this.setHtml(this.minimapBlips, parts.join(''))
+
+    // Player marker & FOV cone inside rampart band (bottom 24%)
+    const px = 50 + Math.max(-1, Math.min(1, (state.playerX ?? 0) / 11.5)) * 44
+    const yawDeg = -((state.playerYaw ?? 0) * 180 / Math.PI)
+    this.setStyle(this.minimapPlayer, 'left', `${px.toFixed(1)}%`)
+    this.setStyle(this.minimapPlayer, 'transform', `translate(-50%,-50%) rotate(${yawDeg.toFixed(1)}deg)`)
+
+    // Compact threat chips below minimap
+    const threats: string[] = []
+    for (const lane of roads) {
+      const guards = battle.enemies.filter(e => e.lane === lane && e.kind === 'guard' && e.phase === 'hold' && e.hp > 0).length
+      const inside = battle.enemies.some(e => e.lane === lane && e.phase === 'inside' && e.hp > 0)
+      if (inside) threats.push(`<b class="tInside">${LANE_NAMES[lane]}突入!</b>`)
+      else if (guards >= 2) threats.push(`<b class="tHold">${LANE_NAMES[lane]}盾阵×${guards}</b>`)
     }
+    this.setHtml(this.minimapThreats, threats.join(''))
   }
 
   // --- edge alerts ----------------------------------------------------------------
@@ -269,7 +395,7 @@ export class FpsHud {
       let text: string
       if (!unlocked) text = '未解锁'
       else if (cooling) text = `${pct}%`
-      else if (battle.reserve < spec.reserveCost) text = `缺${spec.reserveCost}余砖`
+      else if (battle.reserve < spec.reserveCost) text = `缺${spec.reserveCost}备砖`
       else if (status?.gap) text = `豁口 ${status.gap.width}×${status.gap.height}`
       else text = '就绪'
       this.setText(slot.small, text)
