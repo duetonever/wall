@@ -1,7 +1,9 @@
+import {end} from './wall'
+import {blastRange} from './battle'
 import {project} from './board'
 import type {Battle,Effect,Input} from './battle'
 
-export type Cursor=Input & {x:number;y:number}
+export type Cursor=Input & {x:number;y:number;fingerY?:number}
 const tau=Math.PI*2
 const limited=matchMedia('(prefers-reduced-motion: reduce)')
 const red='#fb5527',ink='#32272a',gold='#ffdf58',white='#fffde2'
@@ -33,7 +35,11 @@ export class Feedback {
     const pos=project(f.at),x=pos.x*w,y=pos.y*h
     const a=Math.min(1,age/23)
     c.globalAlpha=1-a
-    if(f.kind==='blast'){
+    if(f.kind==='freeze'){
+      this.label(x,y-40-age,'冰冻','#a7edff',18)
+    }else if(f.kind==='block'){
+      this.label(x,y-30-age,'格挡',gold,18)
+    }else if(f.kind==='blast'){
       const r=95*Math.sqrt(a)
       this.circle(x,y,r,'#ffad3170',0,.78)
       this.circle(x,y,r+3,red,5,.78)
@@ -63,7 +69,7 @@ export class Feedback {
     }
     c.globalAlpha=1
   }
-  draw(b:Battle,cursor?:Cursor){
+  draw(b:Battle,cursor?:Cursor,visualFrame=b.frame){
     const {canvas,ctx:c}=this
     const w=1100,h=w*14.5/26
     this.w=w;this.h=h
@@ -73,6 +79,11 @@ export class Feedback {
     c.clearRect(0,0,w,h)
     c.lineCap=c.lineJoin='round'
     for(const e of b.enemies){
+      if(e.summoner){
+        const p=project(e)
+        this.circle(p.x*w,p.y*h,58,'#aa72ea',5,.75)
+        if(e.stun)this.label(p.x*w,p.y*h-42,'受控中','#a7edff',17)
+      }
       if(e.kind==='king')continue
       const pt=project(e,e.kind==='ram'?2.28:e.kind==='guard'?2.43:2.09)
       const x=pt.x*w,y=Math.max(18,pt.y*h)
@@ -84,20 +95,40 @@ export class Feedback {
         c.fillStyle=e.stun?'#70ffea':'#ff6743'
         for(let i=0;i<e.hp;i++)c.fillRect(left+1+i*12,y-5,10,6)
       }
+      if(e.shield)this.label(x,y-12,'盾','#8ce8ff',18)
+      if(e.kind==='ram'&&e.progress>.75&&!e.stun){
+        const pos=project(e)
+        this.circle(pos.x*w,pos.y*h,limited.matches?49:49+Math.sin(b.frame/5)*4,'#ff391a99',6)
+        this.label(x,y-9,'即将撞墙',red,18)
+        continue
+      }
       if(e.stun)this.label(x,y-11,'✦',gold,18)
       else if(e.progress>.8)this.label(x,y-9,'!',red,23)
     }
     for(let i=b.effects.length-1;i>=0;i--){
-      const f=b.effects[i],age=b.frame-f.frame
+      const f=b.effects[i],age=visualFrame-f.frame
       if(age>65)break
       this.effect(f,age)
     }
     if(cursor){
       const target=b.target(cursor.aim,cursor.depth,cursor.offset)
       const x=cursor.x*w,y=cursor.y*h
+      if(cursor.fingerY!==undefined){
+        c.beginPath();c.moveTo(x,y);c.lineTo(x,cursor.fingerY*h)
+        c.strokeStyle='#fffbe6ba';c.lineWidth=3;c.stroke()
+      }
       if(target){
         const p=project(target)
         const tx=p.x*w,ty=p.y*h
+        const line=b.wall[b.source(true)]
+        if(!b.cooldown&&line[end(line,true)]?.[0]==='bomb'){
+          const center=project({...target,offset:0})
+          const ry=(project({...target,progress:target.progress+blastRange}).y-center.y)*h
+          c.save()
+          c.setLineDash([10,7])
+          this.circle(center.x*w,ty,108,'#ffdc67',4,ry/108)
+          c.restore()
+        }
         const radius=target.kind==='king'?58:target.kind==='ram'?46:31
         c.save()
         c.translate(tx,ty)

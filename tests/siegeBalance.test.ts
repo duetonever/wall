@@ -104,3 +104,48 @@ test('战斗中不能重复领取奖励，重试与再重组不会重复结算�
   expect(run.history).toHaveLength(3)
   expect(run.rewards).toEqual(['spring','salvage'])
 })
+
+import {score,summary} from '../src/siege/report'
+
+test('同一奖励路线，连投可守住，重组后抽底可获 S。摘要仅含战斗信息',()=>{
+  for(const strategy of [false,true]){
+    const run=new Campaign(45)
+    follow(run.battle,strategy)
+    run.choose('shards')
+    follow(run.battle,strategy)
+    run.choose('double')
+    follow(run.battle,strategy)
+    const shop=run.rebuild()
+    if(strategy)shop.arrange(shop.opening,['bomb','heavy','bomb','spring'])
+    run.deploy(shop)
+    follow(run.battle,strategy)
+    expect(run.cleared).toBe(true)
+    expect(score(run.battle).grade).toBe(strategy?'S':'B')
+    const data=summary(run)
+    expect(data.rounds).toHaveLength(4)
+    expect(data.edits).toBe(strategy?1:0)
+    expect(data.lastRound.combos).toHaveLength(run.battle.stats.combos)
+    expect(data).not.toHaveProperty('seed')
+  }
+})
+
+test('自愿摘要只导出预定义反馈和按秒计的汇总，旧战史无输入字段仍可用',()=>{
+  const run=new Campaign()
+  const b=run.battle
+  b.tick({aim:1,fire:true})
+  for(let i=0;i<60;i++)b.tick({aim:1})
+  b.tick({aim:1,combo:true})
+  expect(summary(run).rounds[0].controls).toEqual({firstThrow:0,firstCombo:1.02,firing:.02,empty:0,emptyCombo:0,coolingCombo:0})
+  expect(summary(run,'source').helpWanted).toBe('source')
+  expect(summary(run,'arbitrary text').helpWanted).toBeUndefined()
+  expect(summary(run,'__proto__').helpWanted).toBeUndefined()
+  follow(b)
+  run.choose('spring')
+  const raw=JSON.parse(run.snapshot())
+  raw.history[0].controls.empty=1000001
+  expect(()=>Campaign.resume(JSON.stringify(raw))).toThrow()
+  delete raw.history[0].controls
+  const older=Campaign.resume(JSON.stringify(raw)).run
+  expect(summary(older).rounds[0].controls).toBeUndefined()
+  expect(summary(older).rounds[1].controls?.firstThrow).toBeNull()
+})

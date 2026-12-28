@@ -66,9 +66,9 @@ function warrior(kind:Kind){
   return {skull,head,shieldMesh}
 }
 
-function crown(){
+function crown(frost=false){
   const g=new T.Group()
-  const gold=0xffbc32, shadow=0x80391f, ruby=0xe63d30
+  const gold=frost?0x8de9ff:0xffbc32, shadow=frost?0x503878:0x80391f, ruby=frost?0xba59fd:0xe63d30
   for(const side of [-1,1]){
     box(g,shadow,.12,1.8,.83*side,2.35,.18,.17)
     box(g,gold,.12,1.84,.93*side,2.41,.103,.08)
@@ -97,11 +97,17 @@ const modelScale:Record<Kind,number>={runner:.758,skull:.867,guard:.94,ram:.91,k
 class Puppet {
   readonly root=new T.Group()
   private body?:ReturnType<typeof warrior>
+  private iron?:T.Mesh
+  private frost?:T.Mesh
   death=-1
   constructor(kind:Kind){
     if(kind==='king'||kind==='ram'){
       this.root.add((chassis??=siegeRam()).clone())
-      if(kind==='king')this.root.add(crown())
+      if(kind==='king'){
+        this.iron=crown()
+        this.frost=crown(true)
+        this.root.add(this.iron,this.frost)
+      }
     }else{
       this.body=warrior(kind)
       this.root.add(this.body.skull.root)
@@ -136,7 +142,11 @@ class Puppet {
       root.position.z+=rush*3.47
     }else{
       const boss=e.kind==='king'
-      if(boss)root.position.z+=Math.max(0,.81-e.progress*4)
+      if(boss){
+        this.iron!.visible=!e.summoner
+        this.frost!.visible=!!e.summoner
+        root.position.z+=Math.max(0,.81-e.progress*4)
+      }
       root.rotation.set(.023*Math.sin(beat),1.34+.032*Math.sin(beat*.45),flash*.14)
       root.position.y+=Math.abs(Math.sin(beat))*.031
       root.position.z+=rush*(boss?1.88:2.39)

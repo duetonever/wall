@@ -62,6 +62,10 @@ export class Stage {
     this.scenery.add(...lights(true),island())
     canvas.addEventListener('webglcontextrestored',()=>{this.width=0})
   }
+  dispose(){
+    this.background.dispose()
+    this.renderer.dispose()
+  }
   draw(){
     const cssWidth=this.canvas.clientWidth
     if(!cssWidth)return
@@ -103,7 +107,7 @@ export function solid(g:T.Group){
   return geo
 }
 export const masonry=new T.MeshStandardMaterial({vertexColors:true,roughness:.87,flatShading:true})
-export const colors:Record<Block,number>={stone:0xb6c4cf,heavy:0xe0432d,bomb:0xffa82b,spring:0x21c893}
+export const colors:Record<Block,number>={stone:0xb6c4cf,heavy:0xe0432d,bomb:0xffa82b,spring:0x21c893,ice:0x54c6fc,magnet:0xb57ddc}
 export function blockGeometry(kind:Block){
   const g=new T.Group()
   const z=wallDepth/2
@@ -122,6 +126,15 @@ export function blockGeometry(kind:Block){
     for(const [s,shade,d] of [[.45,0x792b25,.02],[.34,0xffe48a,.038],[.14,0xb53d2c,.056]]){
       box(g,shade,0,0,z+d,s,s,.028).rotation.z=Math.PI/4
     }
+  }else if(kind==='ice'){
+    for(const angle of [0,Math.PI/3,-Math.PI/3])
+      box(g,0xffffff,0,0,z+.02,.075,.69,.04).rotation.z=angle
+  }else if(kind==='magnet'){
+    for(const sign of [-1,1]){
+      box(g,0x372047,sign*.2,0,z+.02,.14,.51,.04)
+      box(g,0xffffff,sign*.2,.2,z+.046,.14,.17,.04)
+    }
+    box(g,0x372047,0,-.23,z+.02,.53,.12,.04)
   }else if(kind==='bomb'){
     const fuse=0x5a352b
     const ball=new T.Mesh(new T.CylinderGeometry(.245,.245,.045,12),new T.MeshBasicMaterial({color:fuse}))

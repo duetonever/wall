@@ -81,6 +81,8 @@ export class SiegeBoard {
       stone:new Pieces(scene,blockGeometry('stone'),96),
       heavy:new Pieces(scene,blockGeometry('heavy'),96),
       bomb:new Pieces(scene,blockGeometry('bomb'),96),
+      ice:new Pieces(scene,blockGeometry('ice'),96),
+      magnet:new Pieces(scene,blockGeometry('magnet'),96),
       spring:new Pieces(scene,blockGeometry('spring'),96),
     }
     this.cap=new Pieces(scene,crestGeometry(),24)
@@ -89,6 +91,7 @@ export class SiegeBoard {
     this.trails=new Pieces(scene,new T.SphereGeometry(1,7,5),64,plain(0xffffff))
     this.piles=[...Object.values(this.blocks),this.cap,this.shadows,this.chips,this.trails]
   }
+  dispose(){this.stage?.dispose()}
   private build(b:Battle){
     this.ammo.visible=false
     const selected=b.source(true)
@@ -157,10 +160,10 @@ export class SiegeBoard {
       }
     }
   }
-  private rubble(b:Battle){
+  private rubble(b:Battle,visualFrame:number){
     if(this.reduce)return
     for(let j=b.effects.length-1;j>=0;j--){
-      const f=b.effects[j],age=b.frame-f.frame
+      const f=b.effects[j],age=visualFrame-f.frame
       if(age>55)break
       if(age<0||age>23)continue
       const crash=f.kind==='breach'||f.kind==='crash'
@@ -170,7 +173,7 @@ export class SiegeBoard {
       const color=crash?0xa5b3bd:f.kind==='blast'?0xff701d:f.fatal?0xfff7dc:0xd9b367
       const u=age/24
       for(let i=0;i<(big?20:f.fatal?10:4);i++){
-        const phase=i*2.399+j
+        const phase=i*2.399+f.frame
         const spread=u*(1.49+i%4*.48)*(big?1.46:.73)
         const r=(1-u)*(.064+i%4*.035)*(big?1.31:.94)
         const y=p.y+u*(3.09+i%6)-10*u*u
@@ -179,8 +182,17 @@ export class SiegeBoard {
       }
     }
   }
-  render(b:Battle,dt:number,aim:Road|undefined,ready:boolean){
+  render(b:Battle,dt:number,aim:Road|undefined,ready:boolean,visualFrame=b.frame){
     if(!this.stage)return
+    // Measured peak is three concurrent projectiles. Allow ten samples per
+    // projectile and grow only if a new perk actually exceeds the pool.
+    if(10*b.flights.length>this.trails.mesh.instanceMatrix.count){
+      const old=this.trails.mesh
+      this.stage.scene.remove(old)
+      old.dispose()
+      this.trails=new Pieces(this.stage.scene,old.geometry,Math.max(160,10*b.flights.length),old.material as T.Material)
+      this.piles[this.piles.length-1]=this.trails
+    }
     for(const pool of this.piles)pool.reset()
     this.build(b)
     this.cue.visible=aim!==undefined
@@ -195,7 +207,7 @@ export class SiegeBoard {
     this.knight.mixer.update(dt)
     this.ranks.update(b,dt,ready,this.shadows)
     for(const f of b.flights)this.rocket(b,f)
-    this.rubble(b)
+    this.rubble(b,visualFrame)
     for(const pool of this.piles)pool.finish()
     this.stage.draw()
   }

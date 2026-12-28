@@ -5,9 +5,15 @@ import rubble from './removal-a.wav?inline'
 import bell from './rotate.wav?inline'
 
 // Each note reuses a decoded CC0 recording. Playback never gates gameplay.
-type Cue = 'pick' | 'throw' | 'break' | 'hit' | 'blast' | 'win' | 'lose'
+type Cue = 'pick' | 'throw' | 'break' | 'hit' | 'blast' | 'win' | 'lose' | 'ready' | 'bounce' | 'heavy' | 'echo' | 'recover' | 'warning'
 type Note = [url:string, volume:number, speed:number, delay?:number]
 const cues: Record<Cue, Note[]> = {
+  ready: [[bell,.13,1.8]],
+  bounce: [[tap,.18,1.4],[bell,.08,2.2,.045]],
+  heavy: [[place,.32,.52],[rubble,.14,.72,.05]],
+  echo: [[tap,.14,1.68,.084]],
+  recover: [[place,.14,1.4],[bell,.12,1.55,.06]],
+  warning: [[bell,.2,.63],[bell,.15,.63,.13]],
   pick: [[tap, .20, 1.25]],
   throw: [[place, .25, 1.5], [tap, .12, .8, .035]],
   break: [[rubble, .44, .92]],
@@ -32,7 +38,8 @@ export class Sound {
     if (this.master) this.master.gain.value = on ? 1 : 0
   }
 
-  unlock():void {
+  // Decode before the first gesture. Resume output only inside an input event.
+  prepare():void {
     if (this.muted || typeof AudioContext === 'undefined') return
     try {
       if (!this.ctx) {
@@ -52,10 +59,14 @@ export class Sound {
           this.buffers.set(url,buffer)
         }
       }
-      if (this.ctx.state !== 'running') void this.ctx.resume().catch(()=>{})
     } catch {
       // Some embedded browsers block Web Audio.
     }
+  }
+
+  unlock():void {
+    this.prepare()
+    if(!this.muted&&this.ctx?.state==='suspended')void this.ctx.resume().catch(()=>{})
   }
 
   play(name:Cue):void {

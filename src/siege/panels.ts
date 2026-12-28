@@ -1,7 +1,10 @@
 import {$,icon,stageNames,trophy,prizes} from './art'
 import type {Campaign} from './campaign'
+import {dateLabel,today} from './daily'
+import {records,type Comparison} from './records'
+import {score,topics} from './report'
 import {count} from './wall'
-import notices from '../notices.txt?raw'
+import notices from './notices.txt?raw'
 
 const panel=$<HTMLDialogElement>('modal')
 export function showPanel(name:string,html:string){
@@ -13,16 +16,33 @@ export function showPanel(name:string,html:string){
 }
 export function closePanel(){panel.close();panel.innerHTML=''}
 export const action=(id:string,title:string,primary=false)=>`<button data-do="${id}" class="${primary?'primary':''}">${title}</button>`
+const newDay=(run:Campaign)=>run.daily&&run.seed!==today()?action('daily','挑战今天 · '+dateLabel(today())):''
 const x=action('back',icon('cross'))
 const badge=(s:string)=>`<div class="strap"><span>${s}</span></div>`
 const stats=(kills:number,combos:number,explosions:number)=>`<div class="stats"><strong>击破 <b>${kills}</b></strong><strong>抽底 <b>${combos}</b></strong><strong>爆炸 <b>${explosions}</b></strong></div>`
-export function endPanel(run:Campaign){
+const exportLink=`<div class="export">
+  <label>哪一步最难懂？
+    <select name="topic"><option value="">可不选</option>${Object.entries(topics).map(([id,name])=>'<option value="'+id+'">'+name+'</option>').join('')}</select>
+  </label>
+  ${action('export','导出试玩摘要 JSON')}
+  <small>含操作用时和所选反馈，仅下载到本机</small>
+</div>`
+function bestLine(run:Campaign,comparison?:Comparison){
+  if(run.stage!==3)return ''
+  const best=comparison?.best??records.find(run)
+  if(!best)return ''
+  const prefix=run.daily?'本日':'同奖励路线'
+  const old=comparison?.previous
+  const label=!comparison?'':old===undefined?' · 首次通关':best.points>old?' · 新纪录 +'+(best.points-old):''
+  return '<p class="bestLine">'+prefix+'最佳 '+best.points+' 分'+label+(best.opening?'<br>纪录首炮 '+best.opening:'')+'</p>'
+}
+export function endPanel(run:Campaign,comparison?:Comparison){
   const b=run.battle,s=b.stats
   if(b.result==='lost'){
-    showPanel('summary',`${trophy('broken')}${badge('第 '+(run.stage+1)+' 战 · '+stageNames[run.stage])}
+    showPanel('summary',`${trophy('broken')}${badge(run.daily?'每日挑战 · 霜冠王':'第 '+(run.stage+1)+' 战 · '+stageNames[run.stage])}
     <h2>城门失守</h2><p>空路受击会扣耐久，优先打掉反复冲锋的攻城锤。</p>
     ${stats(s.kills,s.combos,s.explosions)}
-    <div class="dialogButtons">${action('new','从头再来')}${run.stage===3?action('work','重新砌墙'):''}${action('retry','重试本场',true)}</div>`)
+    <div class="dialogButtons">${newDay(run)}${run.daily?action('campaign','返回战役'):action('confirm','从头再来')}${run.stage===3?action('work','重新砌墙'):''}${action('retry','重试本场',true)}</div>${exportLink}`)
     return
   }
   if(run.choices.length){
@@ -43,23 +63,34 @@ export function endPanel(run:Campaign){
       ${stats(s.kills,s.combos,s.explosions)}<div class="dialogButtons">${action('work','自由重组 '+icon('advance'),true)}</div>`)
     return
   }
+  const rating=score(b)
   const all=run.history.concat(s)
   const sum=(key:keyof typeof s)=>all.reduce((total,entry)=>total+entry[key],0)
-  showPanel('summary',`${trophy('flag')}${badge('四战全胜')}<h2>守住了最后一砖！</h2>
-    <p>城门剩余 ${b.gate} 点耐久，城墙还留着 ${count(b.wall)} 块砖。</p>
+  showPanel('summary',`${badge(run.daily?'每日挑战 · '+dateLabel(run.seed):'四战全胜')}<h2>${run.daily?'霜冠王':'重甲潮'} · ${rating.grade} 级</h2>
+    <p>末战 ${rating.points} 分 · 单炮最高 <b>${b.bestCombo} 击破</b> · ${b.seconds.toFixed(1)} 秒<br>城门耐久 ${b.gate} / 5 · 余砖 ${rating.remaining} 块</p>
+    ${bestLine(run,comparison)}
+    <details><summary>评分明细</summary><p>组合炮 ${rating.volley} / 40 · 防守 ${rating.defense} / 20 · 余砖 ${rating.efficiency} / 20 · 速度 ${rating.speed} / 20<br>85 分达 S，65 分达 A。试试把最强一炮留给成队的重甲。</p></details>
     ${stats(sum('kills'),sum('combos'),sum('explosions'))}
     <div class="collection">${run.rewards.map(r=>`<span class="seal">${prizes[r].name}</span>`).join('')}</div>
-    <div class="dialogButtons">${action('work','重组再战第四场')}${action('new','再来一局',true)}</div>`)
+    <div class="dialogButtons">${newDay(run)}${action('work',run.daily?'重组再战':'重组再战第四场')}${run.daily?action('campaign','返回战役'):action('daily','每日挑战')}${action('card','保存战绩图')}${action('confirm','再来一局',true)}</div>${exportLink}`)
 }
 
-export function pausePanel(run:Campaign){
+export function pausePanel(run:Campaign,three:boolean){
   const lifted=run.rewards.map(r=>prizes[r].name).join(' · ')
-  showPanel('summary',`${badge('第 '+(run.stage+1)+' 战 · '+stageNames[run.stage])}<h2>战斗暂停</h2>
-    <p>${lifted||'按住左键连投，右键整垛抽底。'}</p>
-    <div class="pauseActions">${action('back','继续游戏',true)}${action('help','查看玩法')}${action('retry','重试本场')}${run.stage===3?action('work','重新砌墙'):''}${action('confirm','从头再来')}</div>`)
+  showPanel('summary',`${badge(run.daily?'每日挑战 · 霜冠王':'第 '+(run.stage+1)+' 战 · '+stageNames[run.stage])}<h2>战斗暂停</h2>
+    <p>${three?'':'轻量 2D · '}${lifted||'按住敌阵连投，点「抽底」发射整垛。'}</p>
+    <div class="pauseActions">${action('back','继续游戏',true)}${action('help','查看玩法')}${three?action('lite','切到轻量 2D'):''}${action('retry','重试本场')}${newDay(run)}${run.stage===3?action('work','重新砌墙'):''}${run.daily?action('campaign','返回战役'):action('confirm','从头再来')}</div>`)
 }
-export function confirmPanel(){
-  showPanel('summary',`<h2>重新开始四场战斗？</h2><p>当前进度和本局奖励会被清空。</p><div class="dialogButtons">${action('menu','取消')}${action('new','重新开始',true)}</div>`)
+export function resumePanel(run:Campaign,draft:boolean,unlocked:boolean){
+  const won=run.battle.result==='won'
+  const next=run.stage===2?'继续重组城墙？':'继续领取战利品？'
+  showPanel('resume',`${badge(run.daily?'每日挑战 · '+dateLabel(run.seed):'本机存档')}<h2>${won?next:draft?'继续砌墙？':run.daily?'继续挑战霜冠王？':'继续第 '+(run.stage+1)+' 战？'}</h2>
+    <p>${won?'第 '+(run.stage+1)+' 战已获胜，无需重打。':draft?'恢复上次排列、首发路与锁定垛。':'从本场开战前恢复，保留已选奖励。'}</p>
+    ${bestLine(run)}
+    <div class="dialogButtons">${action('resume','继续上次进度',true)}${action('confirm','开新局')}${newDay(run)}${unlocked?(run.daily?action('campaign','返回战役'):action('daily','每日挑战')):''}</div>`)
+}
+export function confirmPanel(daily:boolean){
+  showPanel('confirm',`<h2>${daily?'重新开始每日挑战？':'重新开始四场战斗？'}</h2><p>${daily?'将重置本日挑战的蓝图。四场战役不受影响。':'将替换当前战役进度和本局奖励。'}</p><div class="dialogButtons">${action('back','取消')}${action('new','重新开始',true)}</div>`)
 }
 export function helpPanel(){
   showPanel('help',`<div class="row"><h2>城墙就是弹药</h2>${x}</div>
@@ -69,8 +100,9 @@ export function helpPanel(){
     <p><b>取砖与瞄准分开</b>　每路从左端顶部连投，右端抽底。点城门上的路名或按 1 / 2 / 3 固定来源。再点一次或按 Q 恢复自动。</p>
     </div>
     <div class="reference"><div>砖块</div><div>单投 / 底砖</div><div>上层附加</div>
-    ${[['stone','石砖','单体直击','追敌碎片'],['heavy','重砖','贯穿 3 人','震晕'],['bomb','火药','范围爆炸','追加爆炸'],['spring','弹簧','击退','弹到邻路']].map(([type,name,main,extra])=>`<div><span class="sample ${type}"></span>${name}</div><div>${main}</div><div>${extra}</div>`).join('')}</div>
-    <div class="lessons"><p><b>保住城门</b>　骷髅撞掉一砖，攻城锤反复撞掉整垛。空路再受击会扣耐久。全墙打空后，按住左键用投石索。</p>
+    ${[['stone','石砖','单体直击','追敌碎片'],['heavy','重砖','贯穿 3 人','震晕'],['bomb','火药','范围爆炸','追加爆炸'],['spring','弹簧','击退','弹到邻路'],['ice','寒冰','冻结 1.2 秒','范围冻结'],['magnet','磁石','聚拢同路敌人','命中前聚拢']].map(([type,name,main,extra])=>`<div><span class="sample ${type}"></span>${name}</div><div>${main}</div><div>${extra}</div>`).join('')}</div>
+    <div class="lessons"><p><b>保住城门</b>　蓝色盾标可挡一次普通石砖或弹簧，重砖、火药与组合炮直接破盾。骷髅撞掉一砖，攻城锤反复撞掉整垛。空路再受击会扣耐久。全墙打空后，按住左键用投石索。</p>
+    <p><b>每日挑战</b>　四战通关后解锁。首领条预告快兵来路，抽底飞行约 0.37 秒。召唤瞬间冻住或震晕霜冠王，就能阻止这批援军。</p>
     <p><b>连战四场</b>　前两战后补 40 砖、选一件奖励。备用砖在整垛耗尽时自动补入，章末清空。第三战后自由砌墙，第四战检验你的组合。</p></div>
     <div class="row"><button data-do="notices">制作与许可</button>${action('back','明白了',true)}</div>`)
   panel.querySelector('button')!.setAttribute('aria-label','关闭玩法')

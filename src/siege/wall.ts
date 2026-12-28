@@ -1,6 +1,6 @@
 import {roads,type Brick, type Road, type Three} from '../core/types'
 
-export type Block=Brick|'spring'
+export type Block=Brick|'spring'|'ice'|'magnet'
 export type Stack=Block[] // bottom first, so the final item is exposed to continuous fire.
 export type Wall=Three<Stack[]>
 export interface Load {lane:Road; stack:number; height:number; bricks:Stack}

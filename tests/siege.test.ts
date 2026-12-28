@@ -109,7 +109,7 @@ test('重组支持整垛、单砖、配方复制与撤销。库存不变，试�
   expect(workshop.arrange({lane:1,col:6},plan)).toEqual([])
   expect(workshop.wall[1][6]).toEqual(plan)
   expect(workshop.wall.flat(2).sort()).toEqual(inventory)
-  expect(workshop.arrange({lane:0,col:6},['spring','spring','spring','spring'])).toHaveLength(2)
+  expect(workshop.arrange({lane:0,col:6},['spring','spring','spring','spring'])).toHaveLength(3) // 中路首发的弹簧不可外借
   expect(workshop.wall[1][6]).toEqual(plan)
   const trial=workshop.trial({lane:1,col:6})
   expect(trial.flights[0].load.bricks).toEqual(plan)
@@ -169,4 +169,136 @@ test('抽底战报单独统计主弹、追加爆炸、碎片和跳弹，不计�
   for(let i=0;i<30;i++)b.tick({aim:1,fire:true})
   expect(b.lastCombo).toMatchObject({name:'穿甲连爆',kills:5,damage:5})
   expect(b.stats.kills).toBe(6)
+})
+
+test('双投长局清理历史效果，同时保留未来触发的跳弹',()=>{
+  const b=new Battle(startingWall(),Array.from({length:90},(_,i)=>({...dummies[0],time:i*.65,progress:0})),5,0,['double'])
+  b.effects.push({kind:'jump',frame:140,at:dummies[0]},{kind:'chip',frame:0,at:dummies[0]})
+  let peak=0
+  for(let i=0;i<3600 && b.result==='playing';i++){
+    b.tick({aim:1,fire:true,combo:i%240===0})
+    peak=Math.max(peak,b.effects.length)
+    if(i===100)expect(b.effects.map(x=>x.kind)).toContain('jump')
+    if(b.effects.some(x=>b.frame-x.frame>90))throw Error('滞留历史效果')
+  }
+  expect(b.frame).toBeGreaterThan(1000)
+  expect(peak).toBeLessThan(40)
+})
+
+test('多列城墙优先从内垛借材，不抽走首发或锁定垛，预览与提交一致',()=>{
+  const base=expand(startingWall())
+  for(const line of base)line.unshift(['stone','stone','stone','stone'])
+  const shop=new Workshop(base)
+  const left=shop.setFirst({lane:0,col:7})
+  const locked={lane:0,col:6} as const
+  shop.toggleLock(locked)
+  const dest={lane:1,col:7} as const
+  const plan:Stack=['heavy','bomb','bomb','spring']
+  const {borrowed,wall}=shop.preview(dest,plan)
+  expect(left.col).toBe(7)
+  expect(borrowed).toEqual([{lane:1,col:6}])
+  expect(shop.wall).toEqual(base)
+  expect(shop.arrange(dest,plan)).toEqual([])
+  expect(shop.wall).toEqual(wall)
+  expect(shop.wall[0]).toEqual(base[0])
+  expect(shop.arrange(dest,['spring','spring','stone','stone'])).toEqual(['spring'])
+  expect(shop.wall).toEqual(wall)
+  shop.undo()
+  expect(shop.wall).toEqual(base)
+  shop.undo()
+  expect(shop.protected(locked)).toBe(false)
+  shop.undo()
+  expect(shop.first).toBe(1)
+})
+
+test('敌潮进度区分未入场、场上、击破和撞墙离场的敌人',()=>{
+  const b=new Battle(startingWall(),[{...dummies[0],progress:1},{...dummies[1],time:1}])
+  b.tick({aim:1})
+  expect([b.arrived,b.remaining,b.stats.kills]).toEqual([1,1,0])
+  while(b.frame<=60)b.tick({aim:1,fire:true})
+  expect([b.arrived,b.remaining]).toEqual([2,1])
+  for(let i=0;i<30;i++)b.tick({aim:1})
+  expect([b.arrived,b.remaining,b.stats.kills]).toEqual([2,0,1])
+})
+
+test('多靶场实射对比同阵型首发，按存活目标累计有效震晕秒数',()=>{
+  const shop=new Workshop(expand(startingWall()))
+  const dest={lane:0,col:6} as const
+  shop.arrange(dest,['bomb','heavy','heavy','spring'])
+  const before=structuredClone(shop.wall)
+  for(const kind of ['group','guards','rams','king'] as const){
+    const shot=shop.trial(dest,kind,2)
+    expect(shot.flights[0].target.lane).toBe(2)
+    for(let i=0;i<30;i++)shot.tick({aim:2})
+    const {current,baseline}=shop.compare(dest,kind,2)
+    expect(current.damage).toBe(shot.stats.damage)
+    expect(current.kills).toBe(shot.stats.kills)
+    if(kind==='king'){
+      expect(current).toEqual({damage:2,kills:0,stun:1.6})
+      expect(baseline).toEqual({damage:3,kills:0,stun:.8})
+    }
+    expect(shop.wall).toEqual(before)
+  }
+})
+
+import {book,decode,encode,recipeId,description} from '../src/siege/recipe'
+test('图鉴去重上层排列，配方码保留顺序，只接受已知版本四块砖',()=>{
+  expect(new Set(book.map(recipeId)).size).toBe(80)
+  for(const stack of book)expect(decode(encode(stack))).toEqual(stack)
+  expect(decode('W1-重火火弹')).toEqual(['heavy','bomb','bomb','spring'])
+  for(const code of ['W2-重火火弹','W1-重火火','W1-重火火弹重','W1-重火火冰','<b>']){
+    expect(decode(code)).toBeUndefined()
+  }
+  expect(description(['heavy','heavy','heavy','spring'])).toContain('首个目标震晕 1.6 秒')
+})
+
+test('盾墙挡一次普通投石，可由重砖或组合直接击破',()=>{
+  const target:Spawn={...dummies[0],kind:'guard',shield:true}
+  for(const kind of ['stone','heavy'] as const){
+    const b=new Battle([[],[[kind,'stone',kind]],[]],[target])
+    for(let i=0;i<20;i++)b.tick({aim:1,fire:true})
+    expect(b.stats.damage).toBe(kind==='stone'?0:2)
+    if(kind==='stone')expect(b.enemies[0].shield).toBe(false)
+  }
+  const b=new Battle([[],[['stone','stone']],[]],[target])
+  for(let i=0;i<25;i++)b.tick({aim:1,combo:true})
+  expect(b.stats.damage).toBe(2)
+})
+
+import {firstBattleHint} from '../src/siege/coaching'
+
+test('首战提示跟随实战操作，先抽底或先连投都能学另一招',()=>{
+  for(const combo of [true,false]){
+    const b=new Campaign().battle
+    b.tick({aim:1})
+    expect(firstBattleHint(b,true,1,false)).toContain('中路')
+    b.tick({aim:1,combo,fire:!combo})
+    expect(firstBattleHint(b,true,1,false)).toContain(combo?'按住敌阵':'点「抽底」')
+    expect(firstBattleHint(b,false,1,false)).toContain(combo?'左键':'空格')
+    b.tick({aim:1,combo:!combo,fire:combo})
+    for(let i=0;i<24;i++)b.tick({aim:1})
+    expect(firstBattleHint(b,true,1,false)).toContain('冷却')
+    b.enemies=b.enemies.filter(e=>e.lane===2)
+    expect(firstBattleHint(b,true,1,true)).toContain('拖到右路')
+  }
+})
+
+test('十分钟稀疏来敌，投石索接班后特效与飞行物仍只保留短时窗口',()=>{
+  const schedule:Spawn[]=Array.from({length:461},(_,i)=>({
+    kind:'skull',lane:1,progress:0,offset:0,time:i*1.31
+  }))
+  const b=new Battle(startingWall(),schedule,5,0,['double'])
+  let effects=0,flights=0
+  while(b.result==='playing'&&b.seconds<620){
+    b.tick({aim:1,fire:true,combo:!b.cooldown&&b.seconds<45})
+    effects=Math.max(effects,b.effects.length)
+    flights=Math.max(flights,b.flights.length)
+  }
+  expect(b.result).toBe('won')
+  expect(b.seconds).toBeGreaterThan(600)
+  expect(b.stats.sling).toBeGreaterThan(300)
+  expect(b.stats.kills).toBe(schedule.length)
+  expect(effects).toBeLessThan(20)
+  expect(flights).toBeLessThanOrEqual(3)
+  expect(b.volleys.length).toBeLessThanOrEqual(12)
 })
