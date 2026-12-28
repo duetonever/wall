@@ -15,14 +15,20 @@
     "stage:pages": "node scripts/release.mjs pages"
   },
   "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "n8ao": "^2.1.2",
     "pixi.js": "^8.10.0",
-    "three": "^0.187.0"
+    "postprocessing": "^6.39.6",
+    "three": "^0.187.0",
+    "three-mesh-bvh": "^0.10.1",
+    "three.quarks": "^0.18.0"
   },
   "devDependencies": {
     "@gltf-transform/core": "^4.5.1",
     "@gltf-transform/functions": "^4.5.1",
     "@types/node": "^22.20.8",
     "@types/three": "^0.187.0",
+    "lil-gui": "^0.21.0",
     "typescript": "5.9.3",
     "vite": "6.4.6",
     "vite-node": "3.2.4",

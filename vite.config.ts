@@ -3,7 +3,8 @@ import {gzipSync} from 'node:zlib'
 import {defineConfig, type Plugin} from 'vite'
 import {viteSingleFile} from 'vite-plugin-singlefile'
 
-// Compress only the real-time entry. Keep the original classic browser requirements.
+// Compress GLB models only for the classic single-file build.
+// The 3D FPS siege build uses standard multi-file ES chunks and lazy assets.
 function models(compress:boolean):Plugin{
   return {
     name:'wall-models',
@@ -19,7 +20,32 @@ function models(compress:boolean):Plugin{
   }
 }
 
-export default defineConfig(({mode})=>({
-  base:'./', assetsInclude:['**/*.glb'], plugins:[models(mode==='siege'),viteSingleFile()],
-  build:mode==='siege'?{outDir:'dist-siege',rollupOptions:{input:'siege.html'}}:{}
-}))
+export default defineConfig(({mode})=>{
+  const isSiege=mode==='siege'
+  return {
+    base:'./',
+    assetsInclude:['**/*.glb'],
+    plugins:isSiege
+      ?[models(false)]
+      :[models(false),viteSingleFile()],
+    build:isSiege
+      ?{
+        outDir:'dist-siege',
+        target:'es2022',
+        chunkSizeWarningLimit:2600,
+        rollupOptions:{
+          input:'siege.html',
+          output:{
+            manualChunks(id){
+              if(id.includes('@dimforge/rapier3d'))return 'vendor-rapier'
+              if(id.includes('postprocessing')||id.includes('n8ao'))return 'vendor-postfx'
+              if(id.includes('three.quarks')||id.includes('three-mesh-bvh'))return 'vendor-three-ext'
+              if(id.includes('node_modules/three'))return 'vendor-three'
+              return undefined
+            }
+          }
+        }
+      }
+      :{}
+  }
+})

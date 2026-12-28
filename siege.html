@@ -4,6 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="theme-color" content="#fff4d8">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%2320252d'/%3E%3Cpath fill='%23d8b05a' d='M12 22h8v8h8v-8h8v8h8v-8h8v30H12z'/%3E%3Cpath fill='%23ec5637' d='M31 8l18 6-18 6z'/%3E%3C/svg%3E" />
 <title>拆东墙 · 砖雨围城 · 四场试玩</title>
 </head>
 <body>
@@ -39,9 +40,9 @@
       <button id="sound" class="square" aria-label="静音"><svg><use href="#soundOn"/></svg></button>
       <button id="guide"><svg><use href="#book"/></svg>玩法</button>
       <button id="pause" class="square" aria-label="暂停与菜单" title="暂停与菜单（Esc）"><svg><use href="#pauseIcon"/></svg></button>
+      <select id="quality" aria-label="画质挡位" title="画质挡位"><option value="high">高</option><option value="medium">中</option><option value="low">低</option></select>
     </div>
   </header>
-  <p id="viewNote" role="status" hidden>3D 画面已中断，已切换轻量 2D，当前战况保留。</p>
   <p id="saveWarning" role="status" hidden></p>
   <section id="arena">
     <div class="hud">
@@ -56,19 +57,37 @@
       <div id="lanes"></div>
       <div id="boss" hidden><svg><use href="#crown"/></svg><b>铁冠王</b><div class="track"><i></i></div><strong></strong></div>
       <div id="boot"><svg><use href="#keep"/></svg><span>正在砌墙…</span></div>
+      <div id="radar" aria-hidden="true"><header><span>三路来袭雷达</span></header><div class="sweep"></div><div class="ring"></div><div class="arcs"><i data-lane="0"></i><i data-lane="1"></i><i data-lane="2"></i></div><div class="blips"></div></div>
+      <div id="edgeAlerts" aria-live="polite"><span class="edge left" data-side="left"></span><span class="edge right" data-side="right"></span></div>
+      <div id="crosshair" class="safe" aria-hidden="true"><i></i><i></i><i></i><i></i><b></b></div>
+      <div id="crosshairHint" role="status"></div>
+      <div id="tacticalBadge" hidden><b>战术俯视</b><span>三路压力总览 · 松开 Tab 返回马道</span></div>
+      <div id="slowmoBar" aria-label="战术慢放能量"><span>慢放</span><div class="track"><i></i></div></div>
+      <div id="lockPrompt"><svg><use href="#aim"/></svg><b>点击画面进入第一人称马道守防</b><span>WASD 巡防 · 左键撬砖 · 右键重武 · 按住 Tab 战术俯视</span></div>
     </div>
     <div class="reports"><div id="alert" role="status"></div><div id="volley" role="status"></div></div>
     <div id="desk">
       <div id="mission"></div>
       <div id="loadout"></div>
+      <div id="heavySlots" aria-label="缺口重武与道具">
+        <div class="slot" data-tool="prybar"><kbd>1</kbd><b>撬棍</b><small>默认</small><i class="cool"></i></div>
+        <div class="slot locked" data-tool="ballista"><kbd>2</kbd><b>床弩</b><small>未解锁</small><i class="cool"></i></div>
+        <div class="slot locked" data-tool="oil"><kbd>3</kbd><b>滚油</b><small>未解锁</small><i class="cool"></i></div>
+        <div class="slot locked" data-tool="fire_lance"><kbd>4</kbd><b>喷火</b><small>未解锁</small><i class="cool"></i></div>
+        <div class="slot locked" data-tool="mortar"><kbd>5</kbd><b>臼炮</b><small>未解锁</small><i class="cool"></i></div>
+      </div>
       <button class="primary" id="attack" disabled>准备中</button>
     </div>
   </section>
   <aside id="shortcuts">
-    <div><svg><use href="#left"/></svg><span><b>按住左键</b> 连投</span></div>
-    <div><svg><use href="#right"/></svg><span><b>右键 / 空格</b> 抽底</span></div>
-    <div><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><span>锁定取砖路</span></div>
-    <div><kbd>Q</kbd><span>自动取砖</span></div>
+    <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>马道/塔楼巡防</span></div>
+    <div><svg><use href="#left"/></svg><span><b>左键</b> 撬砖/连投</span></div>
+    <div><svg><use href="#right"/></svg><span><b>右键 / F</b> 缺口重武</span></div>
+    <div><kbd>1</kbd>–<kbd>5</kbd><span>切道具</span></div>
+    <div><kbd>C</kbd><span>探头</span></div>
+    <div><kbd>R</kbd><span>补墙</span></div>
+    <div><kbd>Shift</kbd><span>慢放</span></div>
+    <div><kbd>Tab</kbd><span>战术俯视</span></div>
   </aside>
   <section id="workshop" hidden></section>
   <button id="todayLink" hidden></button>

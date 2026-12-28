@@ -2,17 +2,38 @@ import {roads,type Road} from '../core/types'
 import {summonedPair} from './daily'
 import {stages} from './stages'
 import {Battle,type Perk,type Spawn} from './battle'
+import type {BrickCoord, CollapsePreview, Element, GapSegment, GapWeaponStatus, TemplateId, WallStructure} from './contracts'
+import {
+  cloneStructure,
+  createStructure,
+  detectGaps,
+  evaluateGapWeapons,
+  previewCollapse,
+  removeBrickAt,
+  setCellElement,
+  syncWallFromStructure
+} from './structure'
 import type {Stack, Wall} from './wall'
 
 export interface Slot {lane:Road; col:number; row?:number}
 export const slotKey=({lane,col}:Slot)=>lane+','+col
-export type Blueprint={wall:Wall;first:Road;locks:string[]}
+export type Blueprint={
+  wall:Wall
+  first:Road
+  locks:string[]
+  template?:TemplateId
+  elements?:Record<string,Element>
+}
 export class Workshop {
   wall:Wall
   history:Blueprint[]=[]
   edits=0
   first:Road=1
   locks:string[]=[]
+  template:TemplateId='standard'
+  elements:Record<string,Element>={}
+  structure:WallStructure
+  private originalTemplate:TemplateId
   get originalOpening(){return {lane:this.originalFirst,col:this.original[this.originalFirst].length-1}}
   get opening(){return {lane:this.first,col:this.wall[this.first].length-1}}
   protected(s:Slot){return slotKey(s)===slotKey(this.opening)||this.locks.includes(slotKey(s))}
@@ -29,32 +50,113 @@ export class Workshop {
     this.first=s.lane
     return dest
   }
-  constructor(readonly original:Wall,readonly perks:Perk[]=[],readonly originalFirst:Road=1,private originalLocks:string[]=[]){
+  constructor(readonly original:Wall,readonly perks:Perk[]=[],readonly originalFirst:Road=1,private originalLocks:string[]=[],template:TemplateId='standard'){
     this.first=originalFirst
     this.locks=[...originalLocks]
     this.wall=structuredClone(original)
+    this.template=template
+    this.originalTemplate=template
+    this.elements={}
+    this.structure=createStructure(this.wall,this.template)
+    if(this.template!=='standard')syncWallFromStructure(this.wall,this.structure)
   }
-  private commit(wall:Wall){
+  private applyElements(){
+    for(const [key,element] of Object.entries(this.elements)){
+      const [lane,col,row]=key.split(',').map(Number)
+      if(lane!==0&&lane!==1&&lane!==2)continue
+      setCellElement(this.structure,{lane:lane as Road,col,row},element)
+    }
+  }
+  refreshStructure(){
+    this.structure=createStructure(this.wall,this.template)
+    this.applyElements()
+    if(this.template!=='standard')syncWallFromStructure(this.wall,this.structure)
+  }
+  private commit(wall:Wall,template:TemplateId=this.template,elements:Record<string,Element>=this.elements){
+    const sameWall=wall===this.wall||JSON.stringify(wall)===JSON.stringify(this.wall)
+    const sameTemplate=template===this.template
+    const sameElements=JSON.stringify(elements)===JSON.stringify(this.elements)
     // Avoid filling the undo history with swaps of identical bricks.
-    if(wall!==this.wall&&JSON.stringify(wall)===JSON.stringify(this.wall))return
+    if(wall!==this.wall&&sameWall&&sameTemplate&&sameElements)return
     this.edits++
-    this.history.push({wall:this.wall,first:this.first,locks:this.locks})
+    this.history.push({
+      wall:this.wall,
+      first:this.first,
+      locks:[...this.locks],
+      template:this.template,
+      elements:{...this.elements}
+    })
     if(this.history.length>100)this.history.shift()
     this.wall=wall
+    this.template=template
+    this.elements={...elements}
+    if(!sameWall||!sameTemplate||!sameElements)this.refreshStructure()
   }
   reset(){
-    if(this.first===this.originalFirst&&JSON.stringify(this.locks)===JSON.stringify(this.originalLocks))
-      this.commit(structuredClone(this.original))
+    const unchanged=this.first===this.originalFirst&&JSON.stringify(this.locks)===JSON.stringify(this.originalLocks)
+    if(unchanged)
+      this.commit(structuredClone(this.original),this.originalTemplate,{})
     else{
       this.commit(this.wall)
       this.wall=structuredClone(this.original)
+      this.template=this.originalTemplate
+      this.elements={}
+      this.refreshStructure()
     }
     this.first=this.originalFirst
     this.locks=[...this.originalLocks]
   }
   undo(){
     const prev=this.history.pop()
-    if(prev){this.edits++;Object.assign(this,prev)}
+    if(prev){
+      this.edits++
+      this.wall=prev.wall
+      this.first=prev.first
+      this.locks=prev.locks
+      this.template=prev.template??this.originalTemplate
+      this.elements={...(prev.elements??{})}
+      this.refreshStructure()
+    }
+  }
+  useTemplate(id:TemplateId){
+    const next=structuredClone(this.wall)
+    const structure=createStructure(next,id)
+    syncWallFromStructure(next,structure)
+    if(this.template===id&&Object.keys(this.elements).length===0&&JSON.stringify(next)===JSON.stringify(this.wall)){
+      this.refreshStructure()
+      return
+    }
+    this.commit(next,id,{})
+  }
+  setElement(coord:BrickCoord,element:Element){
+    const section=this.structure[coord.lane]
+    const cell=section?.cells[coord.col]?.[coord.row]
+    if(!cell)return false
+    const key=coord.lane+','+coord.col+','+coord.row
+    const next={...this.elements}
+    if(element==='plain')delete next[key]
+    else next[key]=element
+    if(cell.element===element&&JSON.stringify(next)===JSON.stringify(this.elements))return false
+    this.commit(this.wall,this.template,next)
+    return true
+  }
+  getGapWeapons():{lane:Road;gaps:GapSegment[];weapons:GapWeaponStatus[]}[]{
+    return roads.map(lane=>({
+      lane,
+      gaps:detectGaps(this.structure[lane]),
+      weapons:evaluateGapWeapons(this.structure[lane])
+    }))
+  }
+  drillCollapse(coord:BrickCoord):{preview:CollapsePreview;beforeWeapons:GapWeaponStatus[];afterWeapons:GapWeaponStatus[]}{
+    const cloned=cloneStructure(this.structure)
+    const beforeWeapons=evaluateGapWeapons(cloned[coord.lane])
+    const preview=previewCollapse(cloned,coord)
+    const post=cloneStructure(this.structure)
+    removeBrickAt(post,coord)
+    for(const cluster of preview.clusters)
+      for(const brick of cluster.bricks)removeBrickAt(post,{lane:brick.lane,col:brick.col,row:brick.row})
+    const afterWeapons=evaluateGapWeapons(post[coord.lane])
+    return {preview,beforeWeapons,afterWeapons}
   }
   swap(a:Slot,b:Slot){
     const copy=structuredClone(this.wall)

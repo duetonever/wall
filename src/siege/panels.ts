@@ -97,11 +97,17 @@ export function endPanel(run:Campaign,comparison?:Comparison){
     <div class="dialogButtons">${newDay(run)}${action('work',run.daily?'重组再战':'重组再战第四场')}${run.daily?action('campaign','返回战役'):action('daily','每日挑战')}${action('card','保存战绩图')}${action('confirm','再来一局',true)}</div>${exportLink}`)
 }
 
-export function pausePanel(run:Campaign,three:boolean){
+const currentQuality=()=>{try{const q=localStorage.getItem('wall.siege.quality.v1');return q==='medium'||q==='low'?q:'high'}catch{return 'high'}}
+const qualityButtons=()=>`<div class="qualityGroup" role="group" aria-label="画质挡位"><small>画质挡位</small>${(['high','medium','low'] as const).map(q=>`<button data-do="quality:${q}" aria-pressed="${q===currentQuality()}">${{high:'高',medium:'中',low:'低'}[q]}</button>`).join('')}</div>`
+const fpsHelp=`<div class="fpsControls"><b>第一人称守防</b>
+  <p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 沿马道与塔楼巡防　·　鼠标锁定准星，对准砖缝撬砖</p>
+  <p>抽掉楔石会触发墙体向外倒塌，砸扁墙脚的盾阵；抠出缺口即可释放重武。按住 <kbd>Tab</kbd> 切战术俯视，按住 <kbd>Shift</kbd> 战术慢放，<kbd>R</kbd> 键消耗备砖修补缺口。</p></div>`
+export function pausePanel(run:Campaign){
   const lifted=run.rewards.map(r=>prizes[r].name).join(' · ')
   showPanel('summary',`${badge(run.daily?'每日挑战 · 霜冠王':'第 '+(run.stage+1)+' 战 · '+stageNames[run.stage])}<h2>战斗暂停</h2>
-    <p>${three?'':'轻量 2D · '}${lifted||'按住敌阵连投，点「抽底」发射整垛。'}</p>
-    <div class="pauseActions">${action('back','继续游戏',true)}${action('help','查看玩法')}${three?action('lite','切到轻量 2D'):''}${action('retry','重试本场')}${newDay(run)}${run.stage===3?action('work','重新砌墙'):''}${run.daily?action('campaign','返回战役'):action('confirm','从头再来')}</div>`)
+    <p>${lifted||'鼠标锁定准星抽砖，撬出缺口释放重武。'}</p>
+    ${qualityButtons()}${fpsHelp}
+    <div class="pauseActions">${action('back','继续游戏',true)}${action('help','查看玩法')}${action('retry','重试本场')}${newDay(run)}${run.stage===3?action('work','重新砌墙'):''}${run.daily?action('campaign','返回战役'):action('confirm','从头再来')}</div>`)
 }
 export function resumePanel(run:Campaign,draft:boolean,unlocked:boolean){
   const won=run.battle.result==='won'
@@ -117,13 +123,15 @@ export function confirmPanel(daily:boolean){
 export function helpPanel(){
   showPanel('help',`<div class="row"><h2>城墙就是弹药</h2>${x}</div>
     <div class="lessons">
-    <p><b>左键按住连投</b>　移动准星扫射。没瞄到敌人就停火。触屏按住敌阵拖动。</p>
-    <p><b>右键或空格抽底</b>　整垛合成一炮，冷却 4 秒。底砖决定主效果，上层砖提供附加效果。触屏可点下方抽底键。</p>
-    <p><b>取砖与瞄准分开</b>　每路从左端顶部连投，右端抽底。点城门上的路名或按 1 / 2 / 3 固定来源。再点一次或按 Q 恢复自动。</p>
+    <p><b>WASD 巡防</b>　在城头马道与塔楼间走动，鼠标锁定后准星所指即为撬砖目标。</p>
+    <p><b>撬砖与楔石</b>　左键对准砖缝撬下砖块；抽到拱券楔石会让上方墙体失去支撑，向外倒塌砸扁墙脚的盾阵与攻城锤，向内倒塌则威胁马道。</p>
+    <p><b>缺口释放重武</b>　按结构抠出缺口：竖向枪眼解锁<b>床弩</b>、低矮横豁口解锁<b>滚油</b>、方形豁口解锁<b>喷火</b>、顶部大开口解锁<b>臼炮</b>。右键或 F 发射，数字键 1–5 切换道具。</p>
+    <p><b>战术视角与慢放</b>　按住 Tab 切战术俯视总览三路压力，按住 Shift 进入战术慢放，能量耗尽自动恢复。</p>
+    <p><b>补墙</b>　R 键消耗备砖修补当前缺口，恢复承重并关闭重武通道。</p>
     </div>
     <div class="reference"><div>砖块</div><div>单投 / 底砖</div><div>上层附加</div>
     ${[['stone','石砖','单体直击','追敌碎片'],['heavy','重砖','贯穿 3 人','震晕'],['bomb','火药','范围爆炸','追加爆炸'],['spring','弹簧','击退','弹到邻路'],['ice','寒冰','冻结 1.2 秒','范围冻结'],['magnet','磁石','聚拢同路敌人','命中前聚拢']].map(([type,name,main,extra])=>`<div><span class="sample ${type}"></span>${name}</div><div>${main}</div><div>${extra}</div>`).join('')}</div>
-    <div class="lessons"><p><b>保住城门</b>　蓝色盾标可挡一次普通石砖或弹簧，重砖、火药与组合炮直接破盾。骷髅撞掉一砖，攻城锤反复撞掉整垛。空路再受击会扣耐久。全墙打空后，按住左键用投石索。</p>
+    <div class="lessons"><p><b>保住城门</b>　蓝色盾标可挡一次普通石砖或弹簧，重砖、火药与组合炮直接破盾。骷髅攀墙，攻城锤撞塌整垛，破墙工兵会在墙体上抠开缺口。</p>
     <p><b>每日挑战</b>　四战通关后解锁。首领条预告快兵来路，抽底飞行约 0.37 秒。召唤瞬间冻住或震晕霜冠王，就能阻止这批援军。</p>
     <p><b>连战四场</b>　前两战后补 40 砖、选一件奖励。备用砖在整垛耗尽时自动补入，章末清空。第三战后自由砌墙，第四战检验你的组合。</p></div>
     <div class="row"><button data-do="notices">制作与许可</button>${action('back','明白了',true)}</div>`)

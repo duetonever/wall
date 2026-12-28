@@ -1,9 +1,10 @@
 import {roads,type Road} from '../core/types'
-import {Battle, type Perk} from './battle'
+import {Battle, type BattleOptions, type Perk} from './battle'
 import {count,expand, startingWall, supply, upgrade, type Wall} from './wall'
 import {Workshop,type Blueprint} from './workshop'
 import {dailyStage,dailyWall} from './daily'
-import {stages} from './stages'
+import {stages,fpsStages,stageTemplates} from './stages'
+import {ELEMENT_NAMES, TEMPLATE_NAMES, type Element, type TemplateId} from './contracts'
 
 export type Reward=Perk|'spring'|'bomb'|'repair'
 interface Checkpoint {wall:Wall; gate:number; reserve:number; perks:Perk[]}
@@ -15,36 +16,52 @@ export class Campaign {
   edits=0
   first:Road=1
   locks:string[]=[]
+  template:TemplateId='standard'
+  elements:Record<string,Element>={}
   history:(Battle['stats']&{controls?:Battle['controls']})[]=[]
   rewards:Reward[]=[]
   private blueprint=startingWall()
   private checkpoint:Checkpoint={wall:this.blueprint,gate:5,reserve:0,perks:[]}
   battle:Battle
 
-  constructor(readonly seed=45,readonly daily=false){
+  constructor(readonly seed=45,readonly daily=false,readonly structuralMode=false){
     if(daily){
       this.stage=3
       this.checkpoint={wall:dailyWall(seed),gate:5,reserve:0,perks:[]}
     }
+    this.template=structuralMode?stageTemplates[Math.min(this.stage,3)]:'standard'
     this.battle=this.restore()
+  }
+
+  private schedule(stage=this.stage){
+    return this.daily?dailyStage(this.seed):this.structuralMode?fpsStages[stage]:stages[stage]
   }
 
   private restore(){
     const {wall,gate,reserve,perks}=this.checkpoint
-    return new Battle(structuredClone(wall),this.daily?dailyStage(this.seed):stages[this.stage],gate,reserve,[...perks])
+    const options:BattleOptions={}
+    if(this.structuralMode||this.template!=='standard')options.template=this.template
+    if(this.structuralMode)options.structuralMode=true
+    if(Object.keys(this.elements).length)options.elements={...this.elements}
+    return new Battle(structuredClone(wall),this.schedule(),gate,reserve,[...perks],options)
   }
   retry(){this.battle=this.restore()}
+  setTemplate(template:TemplateId){this.template=template;this.retry()}
 
   // Serialize stable starting conditions, never live enemies, animations or input.
   snapshot(shop?:Workshop){
-    const {stage,seed,rewards,history,checkpoint,first,locks}=this
+    const {stage,seed,rewards,history,checkpoint,first,locks,template,elements}=this
     const draft=shop&&{edits:shop.edits,wall:shop.wall,first:shop.first,locks:shop.locks,
-      undo:shop.history.slice(-12).map(({wall,first,locks})=>({wall,first,locks}))}
+      template:shop.template,elements:shop.elements,
+      undo:shop.history.slice(-12).map(({wall,first,locks,template,elements})=>({wall,first,locks,template,elements}))}
     // Keep the settlement separate from the retry checkpoint. Only the
     // first chapter needs an unclaimed reward or a workshop transition.
     const {wall,gate,reserve,stats,result,controls}=this.battle
     const victory=stage<3&&result==='won'?{wall,gate,reserve,stats,controls}:undefined
-    return JSON.stringify({version:1,victory,daily:this.daily,edits:this.edits,stage,seed,rewards,history,checkpoint,first,locks,draft})
+    return JSON.stringify({version:1,victory,daily:this.daily,edits:this.edits,stage,seed,rewards,history,checkpoint,first,locks,draft,
+      ...(this.structuralMode||template!=='standard'?{template}:{}),
+      ...(Object.keys(elements).length?{elements}:{}),
+      ...(this.structuralMode?{structuralMode:true}:{})})
   }
 
   static resume(raw:string){
@@ -57,7 +74,27 @@ export class Campaign {
     valid(int(stage,3)&&int(seed,Number.MAX_SAFE_INTEGER))
     const daily=data.daily??false
     valid(typeof daily==='boolean'&&(!daily||(stage===3&&int(seed,99999))))
-    const run=new Campaign(seed,daily)
+    const structuralMode=data.structuralMode??false
+    valid(typeof structuralMode==='boolean')
+    const templates:TemplateId[]=['standard','arch_ballista','overhang_trap','powder_flame']
+    valid(data.template===undefined||templates.includes(data.template))
+    const template:TemplateId=(data.template as TemplateId|undefined)??(structuralMode?stageTemplates[stage]:'standard')
+    valid(templates.includes(template))
+    const validElements=(value:unknown):value is Record<string,Element>=>{
+      if(typeof value!=='object'||value===null||Array.isArray(value))return false
+      return Object.entries(value).every(([key,element])=>{
+        const parts=key.split(',')
+        if(parts.length!==3||!parts.every(part=>/^\d+$/.test(part)))return false
+        const [lane,col,row]=parts.map(Number)
+        return lane>=0&&lane<=2&&col>=0&&row>=0&&
+          typeof element==='string'&&element!=='plain'&&Object.prototype.hasOwnProperty.call(ELEMENT_NAMES,element)
+      })
+    }
+    valid(data.elements===undefined||validElements(data.elements))
+    const elements:Record<string,Element>=data.elements?{...data.elements}:{}
+    const run=new Campaign(seed,daily,structuralMode)
+    run.template=template
+    run.elements=elements
     valid(Array.isArray(rewards)&&rewards.length===(daily?0:Math.min(stage,2)))
     const perks:Perk[]=[]
     for(const [i,r] of rewards.entries()){
@@ -83,7 +120,10 @@ export class Campaign {
     const allowed=daily?['stone','heavy','bomb','spring','ice','magnet']:['stone','heavy','bomb','spring']
     const expected=daily?dailyWall(seed):stage===3?expand(run.blueprint):run.blueprint
     const inventory=(w:Wall)=>w.flat(2).sort().join(',')
-    function checkWall(w:Wall,opening:Road,keys:string[]){
+    const archExpected=structuredClone(expected)
+    for(const lane of roads)archExpected[lane][2]=archExpected[lane][2].slice(1)
+    const archInventory=inventory(archExpected)
+    function checkWall(w:Wall,opening:Road,keys:string[],wallTemplate:TemplateId=template){
       valid(Array.isArray(w)&&w.length===3&&roads.includes(opening))
       for(const lane of roads){
         const line=w[lane]
@@ -92,11 +132,14 @@ export class Campaign {
           valid(Array.isArray(stack)&&stack.length<=4&&stack.every(k=>allowed.includes(k)))
         }
       }
-      if(stage===3)valid(inventory(w)===inventory(expected))
+      if(stage===3){
+        const actual=inventory(w)
+        valid(actual===inventory(expected)||(wallTemplate==='arch_ballista'&&actual===archInventory))
+      }
       valid(Array.isArray(keys)&&keys.length<=w.flat().length&&keys.every(k=>
         typeof k==='string'&&roads.some(l=>w[l].some((_,i)=>k===l+','+i))))
     }
-    checkWall(checkpoint.wall,first,locks)
+    checkWall(checkpoint.wall,first,locks,template)
     valid(int(checkpoint.reserve,200)&&int(checkpoint.gate,5)&&checkpoint.gate>0)
     valid(JSON.stringify(checkpoint.perks)===JSON.stringify(perks))
     if(!stage)valid(JSON.stringify(checkpoint.wall)===JSON.stringify(expected)&&checkpoint.gate===5&&checkpoint.reserve===0)
@@ -115,12 +158,12 @@ export class Campaign {
     if(data.victory!==undefined){
       valid(stage<3&&draft===undefined)
       const {wall,gate,reserve,stats}=data.victory
-      checkWall(wall,first,locks)
+      checkWall(wall,first,locks,template)
       checkStats(stats)
       checkControls(data.victory.controls)
       if(data.victory.controls)run.battle.controls=data.victory.controls
       valid(int(gate,checkpoint.gate)&&gate>0&&gate+stats.breaches===checkpoint.gate)
-      valid(int(reserve,200)&&stats.kills<=stages[stage].length)
+      valid(int(reserve,200)&&stats.kills<=(structuralMode?fpsStages[stage]:stages[stage]).length)
       valid(count(wall)+reserve+stats.throws+stats.lost+stats.combos
         <=count(checkpoint.wall)+checkpoint.reserve+stats.recovered)
       valid(stats.recovered===(perks.includes('salvage')?Math.floor(stats.kills/6):0))
@@ -129,18 +172,26 @@ export class Campaign {
     let shop:Workshop|undefined
     if(draft!==undefined){
       valid(stage===3)
-      checkWall(draft.wall,draft.first,draft.locks)
+      checkWall(draft.wall,draft.first,draft.locks,draft.template??template)
+      valid(draft.template===undefined||templates.includes(draft.template))
+      valid(draft.elements===undefined||validElements(draft.elements))
       shop=run.rebuild()
       valid(int(draft.edits??0,1000000))
       shop.edits=draft.edits??0
       shop.wall=draft.wall
       shop.first=draft.first
       shop.locks=draft.locks
+      if(draft.template!==undefined)shop.template=draft.template
+      shop.elements=draft.elements?{...draft.elements}:{}
+      shop.refreshStructure()
       if(draft.undo!==undefined){
         valid(Array.isArray(draft.undo)&&draft.undo.length<=12)
-        shop.history=draft.undo.map(({wall,first,locks}:Blueprint)=>{
-          checkWall(wall,first,locks)
-          return {wall,first,locks}
+        shop.history=draft.undo.map((entry:Blueprint)=>{
+          checkWall(entry.wall,entry.first,entry.locks,entry.template??template)
+          valid(entry.template===undefined||templates.includes(entry.template))
+          valid(entry.elements===undefined||validElements(entry.elements))
+          return {wall:entry.wall,first:entry.first,locks:entry.locks,
+            template:entry.template??'standard',elements:entry.elements?{...entry.elements}:{}}
         })
       }
     }
@@ -169,17 +220,23 @@ export class Campaign {
     this.history.push(this.battle.round)
     this.checkpoint={wall,gate,reserve,perks}
     this.stage++
+    this.template=this.structuralMode?stageTemplates[Math.min(this.stage,3)]:'standard'
     this.retry()
   }
 
   rebuild(){
     if(this.stage===3){
-      const shop=new Workshop(structuredClone(this.checkpoint.wall),[...this.checkpoint.perks],this.first,[...this.locks])
+      const shop=new Workshop(structuredClone(this.checkpoint.wall),[...this.checkpoint.perks],this.first,[...this.locks],this.template)
       shop.edits=this.edits
+      shop.elements={...this.elements}
+      shop.refreshStructure()
       return shop
     }
     if(this.stage!==2||this.battle.result!=='won')throw Error('先击退第一章首领')
-    return new Workshop(expand(this.blueprint),[...this.battle.perks])
+    const shop=new Workshop(expand(this.blueprint),[...this.battle.perks],1,[],this.template)
+    shop.elements={...this.elements}
+    shop.refreshStructure()
+    return shop
   }
   deploy(shop:Workshop){
     if(this.stage===2 && this.battle.result==='won'){
@@ -189,6 +246,8 @@ export class Campaign {
     }else if(this.stage===3){
       this.checkpoint.wall=structuredClone(shop.wall)
     }else throw Error('尚未进入重组阶段')
+    this.template=shop.template??'standard'
+    this.elements={...(shop.elements??{})}
     this.edits=shop.edits
     this.first=shop.first
     this.locks=[...shop.locks]
