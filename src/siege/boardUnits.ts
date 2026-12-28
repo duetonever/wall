@@ -93,7 +93,7 @@ function crown(frost=false){
   return new T.Mesh(solid(g),masonry)
 }
 
-const modelScale:Record<Kind,number>={runner:.758,skull:.867,guard:.94,ram:.91,king:1.22}
+const modelScale:Record<Kind,number>={runner:.84,skull:.94,guard:1.02,ram:.98,king:1.28}
 class Puppet {
   readonly root=new T.Group()
   private body?:ReturnType<typeof warrior>
@@ -118,13 +118,13 @@ class Puppet {
     const beat=elapsed*9+e.id*1.71
     const flash=e.blink/8
     const rush=clamp((e.progress-.915)/.085)**2
-    const scale=modelScale[e.kind]*(1-death*death)
+    const scale=modelScale[e.kind]*(1-death*death)*(1+flash*.16)
     root.visible=true
     root.position.copy(location(e))
     const size=this.body ? scale*.63 : scale*1.03
     shadows.place(root.position.x,.073,root.position.z,size,size*(this.body ? .78 : 1.45),1,-Math.PI/2)
-    root.scale.setScalar(scale)
-    root.position.z-=flash*.33
+    root.scale.set(scale*(1+flash*.12),scale*(1-flash*.14),scale*(1+flash*.12))
+    root.position.z-=flash*.44
     if(this.body){
       const {skull,head,shieldMesh}=this.body
       skull.play(death||flash?'Hit_A':ready||e.stun?'Idle_Combat':'Running_A',e.id*.121%1)

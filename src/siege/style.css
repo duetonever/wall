@@ -47,7 +47,11 @@ nav{gap:14px;justify-content:center;flex:1}
 .track{height:10px;border-radius:6px;background:#0d2829;flex:1;box-shadow:0 1px #ffffff21,inset 0 2px #0a2225;overflow:hidden}
 .track i{display:block;width:0%;height:100%;background:#69dac1;box-shadow:inset 0 2px #ffffff55;border-radius:4px;transition:width .2s}
 .kills{min-width:92px}
+#kills.pop{animation:killPop .26s cubic-bezier(.22,1.5,.36,1)}
+@keyframes killPop{0%{transform:scale(1)}45%{transform:scale(1.42);color:#fff6c0}100%{transform:scale(1)}}
+#crashed{background:#8e301c;color:#ffe6cf;font-size:12px;font-weight:800;padding:2px 6px;border-radius:6px;font-variant-numeric:tabular-nums}
 #field{position:relative;isolation:isolate;aspect-ratio:26/14.5;background:linear-gradient(170deg,#78ceca,#43afb5 60%,#228b9b);touch-action:none;overflow:hidden}
+body.portrait #field{aspect-ratio:20.2/15.8}
 canvas,#lanes,#boot{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
 #world,#lanes{pointer-events:none}
 #marks{cursor:crosshair}
@@ -89,6 +93,10 @@ body.play #marks{cursor:none}
 .mini i.spring::before{width:14px;height:1px;box-shadow:0 3px,0 -3px}
 #attack{position:relative;min-width:158px;overflow:hidden}
 #attack.waiting{background:linear-gradient(to right,#f8cf72 var(--cool),#e0d5b8 var(--cool));box-shadow:0 2px var(--ink);font-size:16px}
+#attack.guidePulse{animation:guidePulse 1.15s ease-in-out infinite}
+#attack.readyPop{animation:readyPop .48s ease-out}
+@keyframes guidePulse{0%,100%{box-shadow:0 3px var(--ink),0 0 0 0 #ffbb3399,inset 0 -4px #e99026,inset 0 3px #ffeeb0}50%{box-shadow:0 3px var(--ink),0 0 0 9px #ffbb3300,inset 0 -4px #e99026,inset 0 3px #ffeeb0}}
+@keyframes readyPop{0%{transform:scale(1)}35%{transform:scale(1.06);filter:brightness(1.16)}100%{transform:scale(1)}}
 #shortcuts{justify-content:space-evenly;font-size:14px;margin-top:17px;color:#625944}
 #shortcuts div{gap:7px}
 #shortcuts svg{width:23px;height:23px}
@@ -253,31 +261,32 @@ pre{user-select:text;overflow:auto;max-height:49vh;font-size:12px;white-space:pr
 }
 @media(max-width:680px){
   body{align-items:flex-start}
-  main{width:97%;min-width:0;padding:14px 0}
+  main{width:98%;min-width:0;padding:8px 0 10px}
+  header{margin-bottom:6px;gap:6px}
+  h1{font-size:25px}
   h1 small{display:block;font-size:10px}
   nav{order:3;flex-basis:100%;justify-content:space-evenly}
   .step{font-size:11px;gap:2px}.step:not(:first-child):before{display:none}
   .step i{width:20px;height:20px;font-size:11px}
-  #arena{border-radius:12px}
-  .hud{flex-wrap:wrap;gap:4px 10px;padding:6px 9px}
+  #arena{border-radius:14px}
+  .hud{flex-wrap:wrap;gap:4px 10px;padding:6px 10px;min-height:46px}
   .hud .meter{flex-basis:100%;order:4;max-width:none}
   .hud svg{width:16px;height:16px}.hud b{font-size:17px}
   .hud span,#lanes small{display:none}
-  #lanes button{top:86%}
-  #lanes button{padding:2px 6px;font-size:10px;min-height:19px}
-  #lanes button span{font-size:11px}
-  #boss{font-size:10px;padding:1px 5px;gap:2px;top:1%;left:1%}
-  #boss strong{font-size:10px}
-  #desk{flex-wrap:wrap}
+  #lanes button{top:88%;padding:4px 8px;font-size:12px;min-height:36px;min-width:52px}
+  #lanes button span{font-size:13px}
+  #boss{font-size:11px;padding:3px 7px;gap:4px;top:1.5%;left:1.5%}
+  #boss strong{font-size:11px}
+  #desk{flex-wrap:wrap;padding:10px 12px 12px;gap:10px}
   #mission{flex-basis:100%;border-bottom:1px solid var(--line);padding-bottom:7px}
   #loadout{border:0;padding:0;flex:1}
-  #loadout .mini{display:flex;width:30px;height:43px}
-  #loadout strong{font-size:14px}
+  #loadout .mini{display:flex;width:32px;height:45px}
+  #loadout strong{font-size:15px}
   #loadout p{font-size:11px}
-  #shortcuts{display:grid;grid-template-columns:1fr;gap:10px;padding:5px 12px}
+  #shortcuts{display:grid;grid-template-columns:1fr;gap:6px;padding:4px 10px;margin-top:8px;font-size:12px}
   #shortcuts div{justify-content:center}
   #shortcuts kbd{font-size:11px}
-  #attack{min-width:103px}
+  #attack{min-width:136px;min-height:54px;font-size:16px;padding-inline:14px}
   dialog{padding:17px 13px}
   dialog h2,.help h2{font-size:26px}
   dialog p{font-size:13px}
@@ -337,8 +346,7 @@ pre{user-select:text;overflow:auto;max-height:49vh;font-size:12px;white-space:pr
 .tracks .track{height:5px}
 #resolved{background:#ffc74b}
 #remaining{font-size:13px;font-variant-numeric:tabular-nums}
-.reports{display:none;gap:6px;justify-content:space-between;align-items:center;padding:3px 17px;background:var(--deep);color:var(--mint);font-weight:700;font-size:13px;min-height:26px}
-body.play .reports{display:flex}
+.reports{display:flex;gap:6px;justify-content:space-between;align-items:center;padding:3px 17px;background:var(--deep);color:var(--mint);font-weight:700;font-size:13px;min-height:26px}
 #volley{color:#ffdc76;text-align:right;margin-left:auto}
 @media(max-width:680px){
   .reports{padding:5px 10px;flex-wrap:wrap;font-size:12px;min-height:47px;gap:2px}
@@ -365,7 +373,14 @@ body.play .reports{display:flex}
 .export button{border:0;background:none;text-decoration:underline;box-shadow:none;padding:6px;color:var(--pine)}
 .ice{--tint:#85dbff;--edge:#21678c;--mark:#113755}
 .magnet{--tint:#ce92f0;--edge:#673581;--mark:#3c2353}
-#todayLink,#modeLink{display:block;margin:12px auto 0;color:var(--pine);font-size:14px}
+#todayLink,#modeLink,#dailyTeaser{display:block;margin:10px auto 0;color:var(--pine);font-size:14px}
+#dailyTeaser{background:#f3e8c8;border-style:dashed;border-color:#8a7852;color:#4a4332;font-size:13px;padding:7px 14px;white-space:normal;text-align:center}
+.autopsy{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:12px 0 4px}
+.laneChip{font-size:12px;font-weight:700;padding:4px 9px;border-radius:7px;border:1px solid var(--line);background:#fff9e8;color:var(--ink)}
+.laneChip.warn{background:#fff0d4;border-color:#d89d3e;color:#7a4a0c}
+.laneChip.fell{background:#fde2dc;border-color:var(--red);color:var(--red)}
+.laneChip.ok{background:#e4f5ea;border-color:#68b087;color:var(--pine)}
+.perfectTag{display:inline-block;background:var(--sun);color:var(--ink);font-weight:900;font-size:12px;padding:2px 7px;border-radius:5px;margin-right:4px;border:1px solid var(--ink)}
 .inventory{flex-wrap:wrap;justify-content:flex-end}
 @media(max-width:680px){
  .inventory{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 12px}

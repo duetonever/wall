@@ -4,8 +4,9 @@ import tap from './placement-c.wav?inline'
 import rubble from './removal-a.wav?inline'
 import bell from './rotate.wav?inline'
 
-// Each note reuses a decoded CC0 recording. Playback never gates gameplay.
-type Cue = 'pick' | 'throw' | 'break' | 'hit' | 'blast' | 'win' | 'lose' | 'ready' | 'bounce' | 'heavy' | 'echo' | 'recover' | 'warning'
+// Each note reuses a decoded CC0 recording layered with zero-footprint Web Audio
+// synthesis for elemental/tactile distinction (ice, magnet, shield, breach, phase).
+type Cue = 'pick' | 'throw' | 'break' | 'hit' | 'blast' | 'win' | 'lose' | 'ready' | 'bounce' | 'heavy' | 'echo' | 'recover' | 'warning' | 'freeze' | 'pull' | 'block' | 'breach' | 'phase'
 type Note = [url:string, volume:number, speed:number, delay?:number]
 const cues: Record<Cue, Note[]> = {
   ready: [[bell,.13,1.8]],
@@ -20,6 +21,11 @@ const cues: Record<Cue, Note[]> = {
   hit: [[place, .47, .72], [tap, .19, 1.04, .017]],
   // Sharp crack, low thump, then a short shower of stones.
   blast: [[tap, .21, 1.48], [place, .49, .55, .012], [rubble, .36, 1.32, .047]],
+  freeze: [[bell, .14, 2.35], [tap, .12, 2.1, .03]],
+  pull: [[rubble, .16, 1.55]],
+  block: [[bell, .18, 1.35], [tap, .16, 1.85, .01]],
+  breach: [[rubble, .52, .56], [bell, .24, .46, .02]],
+  phase: [[bell, .22, .62], [rubble, .38, .75, .04], [bell, .2, .92, .12]],
   win: [[bell, .14, 1], [bell, .16, 1.26, .09], [bell, .18, 1.5, .18], [bell, .18, 2, .29]],
   lose: [[bell, .15, 1], [bell, .15, .75, .11], [rubble, .25, .63, .2]],
 }
@@ -29,6 +35,8 @@ export class Sound {
   private master?: GainNode
   private blastBus?: DynamicsCompressorNode
   private lastBlast = -Infinity
+  private lastHit = -Infinity
+  private hitStreak = 0
   private muted = false
   private buffers = new Map<string, Promise<AudioBuffer | null>>()
 
@@ -69,20 +77,68 @@ export class Sound {
     if(!this.muted&&this.ctx?.state==='suspended')void this.ctx.resume().catch(()=>{})
   }
 
+  private synth(name:Cue, ctx:AudioContext, output:AudioNode){
+    const t = ctx.currentTime
+    if (name==='blast' || name==='breach' || name==='phase') {
+      const osc = ctx.createOscillator(), gain = ctx.createGain()
+      osc.type = name==='breach' ? 'sawtooth' : 'sine'
+      osc.frequency.setValueAtTime(name==='phase'?155:115, t)
+      osc.frequency.exponentialRampToValueAtTime(name==='breach'?34:42, t+(name==='breach'?.26:.19))
+      gain.gain.setValueAtTime(name==='breach'?.22:.28, t)
+      gain.gain.exponentialRampToValueAtTime(.001, t+(name==='breach'?.28:.21))
+      osc.connect(gain).connect(output)
+      osc.start(t); osc.stop(t+.3)
+    } else if (name==='freeze') {
+      const osc = ctx.createOscillator(), gain = ctx.createGain()
+      osc.type = 'triangle'
+      osc.frequency.setValueAtTime(1480, t)
+      osc.frequency.exponentialRampToValueAtTime(2220, t+.11)
+      gain.gain.setValueAtTime(.11, t)
+      gain.gain.exponentialRampToValueAtTime(.001, t+.14)
+      osc.connect(gain).connect(output)
+      osc.start(t); osc.stop(t+.15)
+    } else if (name==='pull') {
+      const osc = ctx.createOscillator(), gain = ctx.createGain()
+      osc.type = 'sine'
+      osc.frequency.setValueAtTime(340, t)
+      osc.frequency.exponentialRampToValueAtTime(140, t+.14)
+      gain.gain.setValueAtTime(.12, t)
+      gain.gain.exponentialRampToValueAtTime(.001, t+.15)
+      osc.connect(gain).connect(output)
+      osc.start(t); osc.stop(t+.16)
+    } else if (name==='block') {
+      const osc = ctx.createOscillator(), gain = ctx.createGain()
+      osc.type = 'square'
+      osc.frequency.setValueAtTime(640, t)
+      osc.frequency.exponentialRampToValueAtTime(420, t+.08)
+      gain.gain.setValueAtTime(.08, t)
+      gain.gain.exponentialRampToValueAtTime(.001, t+.09)
+      osc.connect(gain).connect(output)
+      osc.start(t); osc.stop(t+.1)
+    }
+  }
+
   play(name:Cue):void {
-    const ctx=this.ctx, output=name==='blast' ? this.blastBus : this.master
+    const ctx=this.ctx, output=(name==='blast'||name==='breach'||name==='phase') ? this.blastBus : this.master
     if (this.muted || !ctx || !output) return
     if (name==='blast') {
       // Simultaneous chain reactions share one attack, even during fast-forward.
       if (ctx.currentTime-this.lastBlast < .09) return
       this.lastBlast=ctx.currentTime
     }
+    let pitchScale = 1
+    if (name==='hit') {
+      this.hitStreak = ctx.currentTime - this.lastHit < .65 ? Math.min(7, this.hitStreak + 1) : 0
+      this.lastHit = ctx.currentTime
+      pitchScale = 1 + this.hitStreak * .045
+    }
+    this.synth(name, ctx, output)
     for (const [url,volume,rate,delay=0] of cues[name]) {
       void this.buffers.get(url)?.then(buffer=>{
         if (!buffer || this.muted || ctx.state==='closed') return
         const source=ctx.createBufferSource()
         source.buffer=buffer
-        source.playbackRate.value=rate
+        source.playbackRate.value=rate*pitchScale
         const gain=ctx.createGain()
         gain.gain.value=volume
         source.connect(gain).connect(output)

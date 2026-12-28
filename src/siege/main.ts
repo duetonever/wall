@@ -2,7 +2,7 @@ import './style.css'
 import {Sound} from '../audio/sound'
 import {roads,type Road} from '../core/types'
 import {CanvasBoard} from './canvasBoard'
-import {SiegeBoard,pointOnLane} from './board'
+import {SiegeBoard,pointOnLane,project,setPortraitView,viewMetrics} from './board'
 import {today,dateLabel,interruption} from './daily'
 import {Campaign, type Reward} from './campaign'
 import {$,stageNames,icon,mini,intros,laneNames,prizes} from './art'
@@ -10,12 +10,12 @@ import {count,end,size} from './wall'
 import {recipe,blockNames} from './recipe'
 import {hz,health,type Input} from './battle'
 import {Feedback,type Cursor} from './feedback'
-import {resumePanel,closePanel,endPanel,helpPanel,confirmPanel,credits,pausePanel} from './panels'
+import {resumePanel,closePanel,endPanel,helpPanel,confirmPanel,credits,pausePanel,dailyTeaserPanel} from './panels'
 import {records,type Comparison} from './records'
 import {exportCard,exportSummary} from './report'
 import {SaveSlot} from './storage'
 import {formations} from './workshop'
-import {firstBattleHint} from './coaching'
+import {firstBattleHint,threatHint} from './coaching'
 import {Bench} from './bench'
 
 type Mode='loading'|'ready'|'playing'|'result'|'workshop'|'trial'
@@ -26,10 +26,15 @@ const attack=$<HTMLButtonElement>('attack')
 let board:SiegeBoard|CanvasBoard
 const feedback=new Feedback(marks)
 const narrow=matchMedia('(max-width:680px)')
+const portraitMedia=matchMedia('(max-width:680px) and (orientation:portrait)')
 const coarse=matchMedia('(pointer:coarse)')
 const reduced=matchMedia('(prefers-reduced-motion:reduce)')
 const desktopKeys=$('shortcuts').innerHTML
 const touchMode=()=>narrow.matches||coarse.matches
+let trauma=0
+let hitstopUntil=0
+let prevKills=0
+let readyFlashUntil=0
 let run=new Campaign(Math.floor(Math.random()*65536))
 let bench:Bench|undefined
 let report=''
@@ -61,6 +66,7 @@ function switchRun(day?:number){
 }
 $('modeLink').onclick=()=>switchRun(run.daily?undefined:today())
 $('todayLink').onclick=()=>switchRun(today())
+$('dailyTeaser').onclick=()=>dailyTeaserPanel(run.stage)
 let midnight:number|undefined
 function updateDayLink(){
   clearTimeout(midnight)
@@ -132,12 +138,25 @@ function invalidate(){
   lastDraw=0
   requestDraw()
 }
-window.addEventListener('resize',invalidate)
+function syncViewport(){
+  const portrait=portraitMedia.matches||(narrow.matches&&window.innerHeight>window.innerWidth*1.12)
+  document.body.classList.toggle('portrait',portrait)
+  const changed=setPortraitView(portrait)
+  const {w:vw}=viewMetrics()
+  for(const lane of roads){
+    const btn=$('lanes').children[lane] as HTMLElement|undefined
+    if(btn)btn.style.setProperty('--x',(50+(lane-1)*6.3/vw*100)+'%')
+  }
+  if(changed)invalidate()
+}
+window.addEventListener('resize',()=>{syncViewport();invalidate()})
+portraitMedia.addEventListener('change',syncViewport)
 reduced.addEventListener('change',invalidate)
 function updateControls(){
+  syncViewport()
   invalidate()
   $('shortcuts').innerHTML=touchMode()
-    ?`<div>${icon('aim')}准星在指尖上方，拖动连投，点「抽底」发射组合</div><div>${icon('bricks')}点城门路名切换取砖来源，再点取消</div>`
+    ?`<div>${icon('aim')}指尖上方为瞄准点（带吸附），拖动连投，点「抽底齐射」放组合炮</div><div>${icon('bricks')}点城门路名可锁定取砖路，再点取消</div>`
     :desktopKeys
   previousHUD=''
 }
@@ -155,11 +174,14 @@ function setMode(next:Mode){
   $('alert').textContent=''
   alertUntil=0
   $('volley').textContent=''
+  feedback.clearBanner()
   if(panel.open)closePanel()
   const stage=mode==='workshop'||mode==='trial'?3:run.stage
   updateDayLink()
   $('modeLink').hidden=!unlocked||!['ready','workshop'].includes(mode)
   $('modeLink').textContent=run.daily?'返回四场战役':'每日挑战 · 霜冠王'
+  $('dailyTeaser').hidden=unlocked||run.daily||mode!=='ready'
+  $('dailyTeaser').textContent='🔒 每日挑战 · 霜冠王（四战通关解锁 · 96 砖寒冰/磁石）'
   $('steps').innerHTML=run.daily?'<div class="step current">每日挑战 · '+dateLabel(run.seed)+' UTC</div>':stageNames.map((v,i)=>`<div class="step ${i===stage?'current':i<stage?'done':''}"><i>${i<stage?icon('check'):i===2?icon('crown'):i+1}</i>${v}</div>`).join('')
   $('pause').hidden=mode==='workshop'||mode==='trial'
   $('lanes').hidden=mode==='trial'
@@ -172,6 +194,10 @@ function ready(){
   battle=run.battle
   setMode('ready')
   hadBoss=false
+  trauma=0
+  hitstopUntil=0
+  prevKills=0
+  $('field').style.transform=''
   lastAim={aim:1,depth:1}
   pendingFirst=run.stage===3?run.first:undefined
   battle.locked=pendingFirst
@@ -256,22 +282,36 @@ function refresh(){
       life.textContent=hp
     }
   }
-  const key=[b.frame>>2,!!b.lastCombo,b.locked,ammo,b.reserve,s.throws,s.combos,s.kills,s.lost,b.gate,b.enemies.length,mode].join('/')
+  const key=[b.frame>>2,!!b.lastCombo,b.locked,ammo,b.reserve,s.throws,s.combos,s.kills,b.crashed,s.lost,b.gate,b.enemies.length,mode,now()<readyFlashUntil].join('/')
   if(previousHUD===key)return
   previousHUD=key
   if(mode==='playing'&&now()>=alertUntil){
-    const hint=run.stage===0?firstBattleHint(b,touchMode(),lastAim.aim,held):''
+    const hint=run.stage===0?firstBattleHint(b,touchMode(),lastAim.aim,held):threatHint(b)
     if($('alert').textContent!==hint)$('alert').textContent=hint
+  }else if(mode==='ready'&&now()>=alertUntil&&!$('alert').textContent){
+    $('alert').textContent=run.stage===0?'点击下方「开始迎战」或直接点按敌阵开火':'查看新城墙，准备好后点「开战」'
   }
   html('hp',Array.from({length:5},(_,i)=>i<b.gate?icon('shield'):'<svg class="down"><use href="#shield"/></svg>').join(''))
   $('hp').setAttribute('aria-label','耐久 '+b.gate+' / 5')
   $('count').textContent=String(preview&&bench?count(bench.shop.wall):ammo)
   $('reserve').textContent=b.reserve?'备用 +'+b.reserve:''
   $('kills').textContent=String(s.kills)
+  if(s.kills>prevKills){
+    prevKills=s.kills
+    if(!reduced.matches){
+      const el=$('kills')
+      el.classList.remove('pop')
+      void el.offsetWidth
+      el.classList.add('pop')
+    }
+  }
+  const crashEl=$('crashed')
+  crashEl.hidden=!b.crashed||preview
+  if(b.crashed)crashEl.textContent='漏 '+b.crashed
   const total=b.schedule.length
   const progress=Math.floor(100*b.arrived/total)
   $('status').textContent=preview?'无损试射':mode==='ready'?'准备迎战':mode==='result'?(b.result==='won'?'战斗胜利':'城门失守'):'入场 '+progress+'%'
-  $('remaining').textContent='剩余 '+b.remaining+' / '+total
+  $('remaining').textContent='余敌 '+b.remaining+' / '+total
   $('percent').style.width=progress+'%'
   $('resolved').style.width=100*(total-b.remaining)/total+'%'
   for(const lane of roads){
@@ -327,21 +367,44 @@ function refresh(){
       ?'<button data-king="true" '+(b.cooldown?'disabled':'')+'>抽底打王</button>':''
   html('mission',`<div class="headline"><span class="seal ${run.stage===2?'red':''}">${label}</span><strong>${run.daily?'霜冠王':stageNames[run.stage]}</strong>${opening}</div><p>${caption}</p>`)
   const waiting=mode==='playing'&&b.cooldown>0
+  const teachCombo=mode==='playing'&&run.stage===0&&s.combos===0&&!waiting&&ammo>0&&(s.throws>=1||b.enemies.length>=3)
   attack.classList.toggle('waiting',waiting)
+  attack.classList.toggle('guidePulse',teachCombo)
+  attack.classList.toggle('readyPop',mode==='playing'&&!waiting&&now()<readyFlashUntil)
   attack.style.setProperty('--cool',(1-b.cooldown/4)*100+'%')
   attack.disabled=mode==='result'||mode==='playing'&&!ammo
-  html('attack',mode==='ready'?(run.stage===0?'开始迎战':'开战')+' '+icon('advance'):waiting?'冷却 '+b.cooldown.toFixed(1)+' 秒':icon('spark')+' 抽底')
+  html('attack',mode==='ready'?(run.stage===0?'开始迎战':'开战')+' '+icon('advance'):waiting?'冷却 '+b.cooldown.toFixed(1)+' 秒':icon('spark')+' 抽底齐射')
 }
 function aimAt(e:PointerEvent|MouseEvent){
   const rect=marks.getBoundingClientRect()
   const x=Math.min(1,Math.max(0,(e.clientX-rect.left)/rect.width))
   const fingerY=(e.clientY-rect.top)/rect.height
   const touch='pointerType' in e&&e.pointerType==='touch'
-  const y=Math.min(1,Math.max(0,fingerY-(touch?40/rect.height:0)))
-  const {aim,depth}=pointOnLane(x,y)
-  const offset=(x-.5)*26-(aim-1)*6.3
+  const offsetPx=touch?Math.min(40,rect.height*.15):0
+  const y=Math.min(1,Math.max(0,fingerY-offsetPx/rect.height))
+  const {w:vw}=viewMetrics()
+  const {aim:rawAim,depth:rawDepth}=pointOnLane(x,y)
+  const rawOffset=(x-.5)*vw-(rawAim-1)*6.3
+  let aim:Road=rawAim, depth=rawDepth, offset=rawOffset, snapped=false
+  // Magnetic aim-assist: lock smoothly onto nearby enemies in the aimed lane,
+  // or gently snap across a lane divider on touch when the aimed lane is empty.
+  const sameLane=battle.enemies.filter(enemy=>enemy.lane===rawAim)
+  const pool=sameLane.length?sameLane:(touch?battle.enemies.filter(enemy=>Math.abs(enemy.lane-rawAim)===1):[])
+  const radius=sameLane.length?(touch?.17:.095):.11
+  let bestDist=radius, bestEnemy=undefined as typeof battle.enemies[number]|undefined
+  for(const enemy of pool){
+    const p=project(enemy)
+    const d=Math.hypot(p.x-x,(p.y-y)*.82)-enemy.progress*.025
+    if(d<bestDist){bestDist=d;bestEnemy=enemy}
+  }
+  if(bestEnemy){
+    aim=bestEnemy.lane
+    depth=bestEnemy.progress
+    offset=bestEnemy.offset
+    snapped=true
+  }
   lastAim={aim,depth,offset}
-  cursor={...lastAim,x,y,fingerY:touch?fingerY:undefined}
+  cursor={...lastAim,x,y,fingerY:touch?fingerY:undefined,snapped}
 }
 function charge(){
   if(mode!=='playing')return
@@ -440,7 +503,7 @@ panel.onclick=e=>{
     save()
     ready()
     sound.play('win')
-    notify('已选择 · '+prizes[reward].name,2300)
+    notify('已装备「'+prizes[reward].name+'」 · 查看新墙后点「开战」',2800)
     return
   }
   switch(button.dataset.do){
@@ -538,7 +601,7 @@ function tick(){
   queuedAim=undefined
   if(b.prevented>prevented)notify('打断召唤！少来 '+(b.prevented-prevented)+' 名快兵',1700)
   if(b.called>called)notify('援军已到 · '+(b.called-called)+' 名快兵',1150)
-  if(cooling&&!b.cooldown)sound.play('ready')
+  if(cooling&&!b.cooldown){sound.play('ready');readyFlashUntil=now()+650}
   if(b.stats.echoes>echoes)sound.play('echo')
   if(b.stats.recovered>recovered)sound.play('recover')
   for(const enemy of b.enemies){
@@ -553,6 +616,7 @@ function tick(){
   if(b.lastCombo && b.lastCombo!==prior){
     const {name,kills,damage}=b.lastCombo
     $('volley').textContent=name+(damage?' · 击破 '+kills+' · '+damage+' 伤害':' · 目标已清空')
+    if(kills>=3)feedback.flashBanner(name+' ×'+kills+' 击破！',b.frame)
   }
   if(b.stats.combos!==beforeCombo){
     sound.play('break')
@@ -585,7 +649,7 @@ function draw(t:number){
   if(alertUntil&&t>=alertUntil){alertUntil=0;$('alert').textContent='';previousHUD=''}
   const delta=Math.min(.2,Math.max(0,last?(t-last)/1000:0))
   last=t
-  if(live()){
+  if(live()&&t>=hitstopUntil){
     accumulator+=delta*hz
     while(accumulator>=1&&live()){
       accumulator--
@@ -601,19 +665,42 @@ function draw(t:number){
   // Let the final hit finish animating without adding time to the score.
   if(b.result!=='playing'&&!finishFrameTime)finishFrameTime=t
   const visualFrame=b.frame+(finishFrameTime?Math.floor((t-finishFrameTime)*hz/1000):0)
-  let shake=0
+  let addTrauma=0
   for(const effect of b.effects){
     if(effect.frame>visualFrame||heard.has(effect))continue
     heard.add(effect)
     if(effect.kind==='jump'||effect.kind==='push')sound.play('bounce')
+    if(effect.kind==='freeze')sound.play('freeze')
+    if(effect.kind==='pull')sound.play('pull')
+    if(effect.kind==='block')sound.play('block')
+    if(effect.kind==='phase'){
+      addTrauma=Math.max(addTrauma,.75)
+      sound.play('phase')
+      notify('铁冠王护甲碎裂！趁震晕集火输出！',2000)
+      if(!reduced.matches&&mode==='playing')hitstopUntil=Math.max(hitstopUntil,t+42)
+    }
     if(effect.kind==='pierce'&&t-lastAuto>65){sound.play('heavy');lastAuto=t}
-    if(effect.kind==='crash'||effect.kind==='breach'){shake=3;sound.play('break')}
-    if(effect.kind==='blast'){shake=2;sound.play('blast')}
+    if(effect.kind==='crash'){addTrauma=Math.max(addTrauma,.48);sound.play('break')}
+    if(effect.kind==='breach'){addTrauma=Math.max(addTrauma,.92);sound.play('breach')}
+    if(effect.kind==='blast'){
+      addTrauma=Math.max(addTrauma,.62)
+      sound.play('blast')
+      if(!reduced.matches&&mode==='playing')hitstopUntil=Math.max(hitstopUntil,t+30)
+    }
     if(effect.kind==='hit'&&t-lastAuto>68){lastAuto=t;sound.play('hit')}
   }
-  if(shake&&!reduced.matches)$('field').animate([
-    {transform:'translateY('+shake+'px)'},{transform:'translateY(-1px)'},{transform:'none'}
-  ],{duration:100})
+  if(!reduced.matches){
+    if(addTrauma)trauma=Math.min(1,trauma+addTrauma)
+    if(trauma>0){
+      const mag=trauma*trauma*7.5
+      const ox=(Math.sin(t*.09)*mag).toFixed(2)
+      const oy=(Math.cos(t*.13)*mag).toFixed(2)
+      $('field').style.transform=`translate(${ox}px,${oy}px)`
+      trauma=Math.max(0,trauma-delta*3.1)
+    }else if($('field').style.transform){
+      $('field').style.transform=''
+    }
+  }
   refresh()
   const elapsed=lastDraw?Math.min(.16,(t-lastDraw)/1000):0
   lastDraw=t

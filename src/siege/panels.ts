@@ -1,4 +1,4 @@
-import {$,icon,stageNames,trophy,prizes} from './art'
+import {$,icon,stageNames,laneNames,trophy,prizes} from './art'
 import type {Campaign} from './campaign'
 import {dateLabel,today} from './daily'
 import {records,type Comparison} from './records'
@@ -19,7 +19,23 @@ export const action=(id:string,title:string,primary=false)=>`<button data-do="${
 const newDay=(run:Campaign)=>run.daily&&run.seed!==today()?action('daily','挑战今天 · '+dateLabel(today())):''
 const x=action('back',icon('cross'))
 const badge=(s:string)=>`<div class="strap"><span>${s}</span></div>`
-const stats=(kills:number,combos:number,explosions:number)=>`<div class="stats"><strong>击破 <b>${kills}</b></strong><strong>抽底 <b>${combos}</b></strong><strong>爆炸 <b>${explosions}</b></strong></div>`
+const stats=(kills:number,combos:number,explosions:number,crashed?:number)=>`<div class="stats"><strong>击破 <b>${kills}</b></strong>${crashed!==undefined?`<strong>撞墙漏过 <b>${crashed}</b></strong>`:''}<strong>抽底 <b>${combos}</b></strong><strong>爆炸 <b>${explosions}</b></strong></div>`
+function lossAdvice(run:Campaign){
+  const b=run.battle,s=b.stats,left=count(b.wall)
+  if(s.combos===0)return '本场尚未使用「抽底齐射」，遇到成群敌人或攻城锤时按空格或点下方金色齐射键可一次清场！'
+  if(left>=18)return `失守时城墙还剩 <b>${left} 块砖</b>，两翼快兵逼近时可更快转火，或锁定砖多的路跨路支援。`
+  if(left===0)return '城砖提前打空进入投石索阶段，多用底砖重砖/火药整垛齐射能显著提升每砖伤害效率。'
+  return '空路受击会扣耐久，优先拦截反复撞墙的攻城锤与红巾快兵。'
+}
+function laneAutopsy(run:Campaign){
+  const b=run.battle
+  const items=b.laneStats.map((l,i)=>{
+    const fell=b.breachLane===i
+    const detail=l.breaches?`破城 ${l.breaches} 次`:l.lost?`损 ${l.lost} 砖`:'守住'
+    return `<span class="laneChip ${fell?'fell':l.crashed||l.lost?'warn':'ok'}"><b>${laneNames[i]}</b> 漏 ${l.crashed} · ${detail}</span>`
+  }).join('')
+  return `<div class="autopsy">${items}</div>`
+}
 const exportLink=`<div class="export">
   <label>哪一步最难懂？
     <select name="topic"><option value="">可不选</option>${Object.entries(topics).map(([id,name])=>'<option value="'+id+'">'+name+'</option>').join('')}</select>
@@ -39,28 +55,34 @@ function bestLine(run:Campaign,comparison?:Comparison){
 export function endPanel(run:Campaign,comparison?:Comparison){
   const b=run.battle,s=b.stats
   if(b.result==='lost'){
+    const breachName=b.breachLane!==undefined?laneNames[b.breachLane]+'失守':'城门失守'
     showPanel('summary',`${trophy('broken')}${badge(run.daily?'每日挑战 · 霜冠王':'第 '+(run.stage+1)+' 战 · '+stageNames[run.stage])}
-    <h2>城门失守</h2><p>空路受击会扣耐久，优先打掉反复冲锋的攻城锤。</p>
-    ${stats(s.kills,s.combos,s.explosions)}
+    <h2>${breachName}</h2><p>${lossAdvice(run)}</p>
+    ${laneAutopsy(run)}
+    ${stats(s.kills,s.combos,s.explosions,b.crashed)}
     <div class="dialogButtons">${newDay(run)}${run.daily?action('campaign','返回战役'):action('confirm','从头再来')}${run.stage===3?action('work','重新砌墙'):''}${action('retry','重试本场',true)}</div>${exportLink}`)
     return
   }
   if(run.choices.length){
     const n=count(b.wall)+b.reserve
+    const clean=b.crashed===0&&s.breaches===0
+    const summaryLine=clean
+      ?`<span class="perfectTag">完美零漏防</span> 击破 ${s.kills} / ${b.schedule.length} 名敌人 · 基础补给 <b>+40 砖</b>（共 ${n+40} 砖）`
+      :`击破 ${s.kills} · 撞墙漏过 ${b.crashed}（折损 ${s.lost} 砖） · 补给 <b>+40 砖</b>（共 ${n+40} 砖）`
     showPanel('rewards',`${badge('第 '+(run.stage+1)+' 战 · 胜利')}<h2>挑一件战利品</h2>
-      <p>击破 ${s.kills} 名敌人　·　基础补给 <b>+40 砖</b>　·　补给后共 ${n+40} 砖</p>
+      <p>${summaryLine}</p>
       <div class="cards">${run.choices.map(r=>{
         const prize=prizes[r]
         return `<button class="reward" data-prize="${r}"><span class="seal">${prize.tag}</span>
           ${trophy(r)}<strong>${prize.name}</strong><span class="explain">${prize.desc}</span>
           <span class="pick">选择 ${icon('advance')}</span></button>`
-      }).join('')}</div><div class="footnote">下一战 · ${stageNames[run.stage+1]}　/　选择后可先查看新墙，再开战</div>`)
+      }).join('')}</div><div class="footnote">下一战 · ${stageNames[run.stage+1]}　/　选完战利品后查看新墙，再点击「开战」</div>`)
     return
   }
   if(run.stage===2){
     showPanel('summary',`${trophy('crown')}${badge('第一章 · 告捷')}<h2>铁冠王倒下了</h2>
-      <p>每路扩建一垛，本局的特效砖全部归还。<br>新城墙可装 <b>84 块砖</b>${run.rewards.includes('spring')?'。':'，另有 2 块弹簧砖替换石砖。'}</p>
-      ${stats(s.kills,s.combos,s.explosions)}<div class="dialogButtons">${action('work','自由重组 '+icon('advance'),true)}</div>`)
+      <p>每路扩建一垛，本局的特效砖全部归还。<br>新城墙可装 <b>84 块砖</b>${run.rewards.includes('spring')?'。':'，另有 2 块弹簧砖替换石砖。'}<br>下一步进入工坊自由设计第四场的第一炮。</p>
+      ${stats(s.kills,s.combos,s.explosions,b.crashed)}<div class="dialogButtons">${action('work','进入自由重组工坊 '+icon('advance'),true)}</div>`)
     return
   }
   const rating=score(b)
@@ -106,6 +128,15 @@ export function helpPanel(){
     <p><b>连战四场</b>　前两战后补 40 砖、选一件奖励。备用砖在整垛耗尽时自动补入，章末清空。第三战后自由砌墙，第四战检验你的组合。</p></div>
     <div class="row"><button data-do="notices">制作与许可</button>${action('back','明白了',true)}</div>`)
   panel.querySelector('button')!.setAttribute('aria-label','关闭玩法')
+}
+export function dailyTeaserPanel(stage:number){
+  showPanel('help',`<div class="row"><h2>每日挑战 · 霜冠王</h2>${x}</div>
+    <div class="lessons">
+    <p><b>解锁条件</b>　通关四场战役即可永久解锁（当前进度：第 ${stage+1} / 4 战）。</p>
+    <p><b>96 砖终极工坊</b>　解锁 <b>寒冰砖</b>（冻结打断首领召唤）与 <b>磁石砖</b>（聚拢同路敌群后一炮连爆），共有 336 种组合配方可探索。</p>
+    <p><b>每日同题竞技</b>　每天按 UTC 日期生成专属城墙与来敌种子，独立保存工坊草稿并记录本日最高分与纪录首炮。</p>
+    </div>
+    <div class="row"><span></span>${action('back','继续四场战役',true)}</div>`)
 }
 export function credits(){
   showPanel('help',`<div class="row"><h2>制作与许可</h2>${action('help','返回玩法')}</div><p>角色与场景素材来自 Kay Lousberg 的 KayKit Skeletons、Adventures、Medieval Hexagon。音效取自 Kenney Starter Kit City Builder。以上素材为 CC0。</p><pre></pre>`)

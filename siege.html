@@ -48,7 +48,7 @@
       <div class="integrity"><span>城门</span><div id="hp"></div></div>
       <div class="ammo"><svg><use href="#bricks"/></svg><span>余砖</span><b id="count">72</b><small id="reserve"></small></div>
       <div class="meter"><div id="status">准备迎战</div><div class="tracks"><div class="track"><i id="percent"></i></div><div class="track"><i id="resolved"></i></div></div><div id="remaining"></div></div>
-      <div class="kills"><svg><use href="#kill"/></svg><span>击破</span><b id="kills">0</b></div>
+      <div class="kills"><svg><use href="#kill"/></svg><span>击破</span><b id="kills">0</b><small id="crashed" hidden></small></div>
     </div>
     <div id="field">
       <canvas id="world" aria-label="三路城堡与来敌"></canvas>
@@ -73,6 +73,7 @@
   <section id="workshop" hidden></section>
   <button id="todayLink" hidden></button>
   <button id="modeLink" hidden></button>
+  <button id="dailyTeaser" hidden></button>
 </main>
 <dialog id="modal"></dialog>
 <script type="module" src="/src/siege/main.ts"></script>

@@ -10,11 +10,11 @@ export interface Input {aim:Road; depth?:number; offset?:number; fire?:boolean; 
 export type Perk='shards'|'double'|'salvage'
 export interface Flight {load:Load; target:Enemy; start:number; duration:number; combo:boolean; sling?:boolean; echo?:boolean}
 export interface Effect {
-  kind:'burst'|'hit'|'blast'|'jump'|'chip'|'pierce'|'stun'|'push'|'crash'|'breach'|'block'|'pull'|'freeze'
-  at:Position; from?:Position; frame:number; damage?:number; fatal?:boolean
+  kind:'burst'|'hit'|'blast'|'jump'|'chip'|'pierce'|'stun'|'push'|'crash'|'breach'|'block'|'pull'|'freeze'|'phase'
+  at:Position; from?:Position; frame:number; damage?:number; fatal?:boolean; bricks?:number
 }
-export const health={skull:1,runner:1,guard:2,ram:4,king:26}
-const approach={skull:8,guard:9,runner:5,ram:10,king:21}
+export const health={skull:1,runner:1,guard:2,ram:4,king:22}
+const approach={skull:8,guard:9,runner:5.8,ram:10,king:21}
 export const hz=60
 export const blastRange=.225
 export const comboFlight=22
@@ -35,6 +35,13 @@ export class Battle {
   get round(){return {...this.stats,controls:{...this.controls}}}
   lastCombo?:{name:string;kills:number;damage:number}
   bestCombo=0
+  crashed=0
+  bossPhase2=false
+  laneStats:[{crashed:number;lost:number;breaches:number},{crashed:number;lost:number;breaches:number},{crashed:number;lost:number;breaches:number}]=[
+    {crashed:0,lost:0,breaches:0},
+    {crashed:0,lost:0,breaches:0},
+    {crashed:0,lost:0,breaches:0},
+  ]
   prevented=0
   called=0
   get nextSummon(){
@@ -113,6 +120,11 @@ export class Battle {
     e.hp-=damage
     e.blink=8
     this.effects.push({kind:'hit',at:{...e},frame:this.frame+delay,damage,fatal:e.hp<=0})
+    if(e.kind==='king'&&!this.bossPhase2&&e.hp>0&&e.hp<=Math.floor(health.king/2)){
+      this.bossPhase2=true
+      e.stun=Math.max(e.stun,30)
+      this.effects.push({kind:'phase',at:{...e},frame:this.frame+delay})
+    }
     if(e.hp<=0){
       this.stats.kills++
       if(e.summoner){
@@ -207,19 +219,31 @@ export class Battle {
       const load=take(this.wall,e.lane,heavy?'combo':'crash')
       if(load){
         this.stats.lost+=load.bricks.length
+        this.laneStats[e.lane].lost+=load.bricks.length
         this.reserve=restock(this.wall,e.lane,load.stack,this.reserve)
-        this.visual('crash',e)
+        this.effects.push({kind:'crash',at:{...e},frame:this.frame,bricks:load.bricks.length})
       }else{
         this.gate--
         this.stats.breaches++
+        this.laneStats[e.lane].breaches++
         this.breachLane=e.lane
         this.visual('breach',e)
         if(!this.gate){this.result='lost';return}
+        // Push back trailing enemies on the breached lane so a cluster cannot one-shot multiple gate HP in one beat.
+        for(const other of this.enemies){
+          if(other!==e&&other.lane===e.lane&&other.progress<1&&other.progress>=.72){
+            other.progress=Math.max(0,other.progress-.22)
+            other.stun=Math.max(other.stun,24)
+            this.visual('push',other)
+          }
+        }
       }
       if(heavy){
-        e.progress=e.kind==='king'?.86:.72
+        e.progress=e.kind==='king'?.76:.72
         e.stun=24
       }else{
+        this.crashed++
+        this.laneStats[e.lane].crashed++
         e.hp=0
         this.enemies.splice(this.enemies.indexOf(e),1)
       }

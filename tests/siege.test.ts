@@ -265,13 +265,17 @@ test('盾墙挡一次普通投石，可由重砖或组合直接击破',()=>{
   expect(b.stats.damage).toBe(2)
 })
 
-import {firstBattleHint} from '../src/siege/coaching'
+import {firstBattleHint,threatHint} from '../src/siege/coaching'
+import {pointOnLane,project,setPortraitView,viewMetrics} from '../src/siege/boardScene'
 
-test('首战提示跟随实战操作，先抽底或先连投都能学另一招',()=>{
+test('首战提示跟随实战操作，先抽底或先连投都能学另一招，且与锁定路一致',()=>{
   for(const combo of [true,false]){
     const b=new Campaign().battle
     b.tick({aim:1})
     expect(firstBattleHint(b,true,1,false)).toContain('中路')
+    b.locked=0
+    expect(firstBattleHint(b,true,1,false)).toContain('已锁定左路取砖')
+    b.locked=undefined
     b.tick({aim:1,combo,fire:!combo})
     expect(firstBattleHint(b,true,1,false)).toContain(combo?'按住敌阵':'点「抽底」')
     expect(firstBattleHint(b,false,1,false)).toContain(combo?'左键':'空格')
@@ -281,6 +285,56 @@ test('首战提示跟随实战操作，先抽底或先连投都能学另一招',
     b.enemies=b.enemies.filter(e=>e.lane===2)
     expect(firstBattleHint(b,true,1,true)).toContain('拖到右路')
   }
+})
+
+test('余敌、击破、撞墙漏过三数严格对账，破城震荡波保护后排不连秒，首领半血触发二阶段',()=>{
+  const b=new Battle([[['stone']],[],[]],[
+    {time:0,lane:0,kind:'skull',progress:1,offset:0},
+    {time:0,lane:1,kind:'runner',progress:1,offset:0},
+    {time:0,lane:1,kind:'runner',progress:.85,offset:0},
+    {time:0,lane:2,kind:'king',progress:.5,offset:0},
+  ])
+  b.tick({aim:2})
+  // Lane 0 skull crashes wall (-1 brick); Lane 1 front runner breaches empty gate (-1 gate) and pushes trailing runner back
+  expect(b.crashed).toBe(2)
+  expect(b.laneStats[0]).toEqual({crashed:1,lost:1,breaches:0})
+  expect(b.laneStats[1]).toEqual({crashed:1,lost:0,breaches:1})
+  expect(b.gate).toBe(4)
+  const trailing=b.enemies.find(e=>e.lane===1)!
+  expect(trailing.progress).toBeLessThan(.75)
+  expect(trailing.stun).toBeGreaterThan(0)
+  // Accounting invariant: remaining + kills + crashed === total scheduled
+  expect(b.remaining+b.stats.kills+b.crashed).toBe(b.schedule.length)
+
+  // Boss phase 2 at <= 50% HP triggers stagger + phase effect once
+  const king=b.enemies.find(e=>e.kind==='king')!
+  king.hp=12
+  b.wall[2]=[['heavy','stone','stone','stone']]
+  b.locked=2
+  b.tick({aim:2,combo:true})
+  for(let i=0;i<30;i++)b.tick({aim:2})
+  expect(b.bossPhase2).toBe(true)
+  expect(b.effects.some(e=>e.kind==='phase')).toBe(true)
+
+  // Threat hint highlights approaching ram with exact lane and HP
+  const ramBattle=new Battle(startingWall(),[{time:0,lane:0,kind:'ram',progress:.62,offset:0}])
+  ramBattle.tick({aim:1})
+  expect(threatHint(ramBattle)).toContain('左路攻城锤')
+  expect(threatHint(ramBattle)).toContain('4/4')
+})
+
+test('竖屏相机裁剪海洋边距后三路投影与触屏坐标保持严格一致',()=>{
+  setPortraitView(true)
+  expect(viewMetrics().portrait).toBe(true)
+  for(const lane of [0,1,2] as const){
+    const pt=project({lane,progress:.5,offset:0})
+    expect(pointOnLane(pt.x,pt.y).aim).toBe(lane)
+    // Legacy normalized lane centers from smoke tests also map to the exact lane
+    const legacyX=0.5+(lane-1)*6.3/26
+    expect(pointOnLane(legacyX,0.33).aim).toBe(lane)
+  }
+  setPortraitView(false)
+  expect(viewMetrics().portrait).toBe(false)
 })
 
 test('十分钟稀疏来敌，投石索接班后特效与飞行物仍只保留短时窗口',()=>{
