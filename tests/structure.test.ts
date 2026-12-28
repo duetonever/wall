@@ -142,7 +142,7 @@ describe('模板与定向坍塌', () => {
     expect(result.clusters).toHaveLength(1)
     expect(result.clusters[0]).toMatchObject({
       direction: 'outward',
-      minProgress: 0.72,
+      minProgress: 0.6,
       maxProgress: 1,
       totalMass: 6,
       damage: 15

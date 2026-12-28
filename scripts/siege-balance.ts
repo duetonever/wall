@@ -111,6 +111,7 @@ if(!fpsOnly){
 
 // --- FPS Structural Tactical Balance Suite ---
 function findSmartCollapse(b:Battle,lane:Road):BrickCoord|undefined {
+  if(b.pendingCollapses.some(p=>p.lane===lane))return undefined
   const section=b.structure[lane]
   const enemies=b.enemies.filter(e=>e.lane===lane && e.phase!=='inside')
   if(!enemies.length)return undefined
@@ -149,18 +150,40 @@ function hasArmedTrap(b:Battle,lane:Road):boolean {
 }
 
 function findWeaponAction(b:Battle,lane:Road):{lane:Road;id:WeaponId}|undefined {
+  if(b.pendingCollapses.some(p=>p.lane===lane))return undefined
   const enemies=b.enemies.filter(e=>e.lane===lane && e.phase!=='inside')
   if(!enemies.length)return undefined
   const unlocked=b.getGapWeapons(lane).filter(w=>w.unlocked && b.frame>=b.weaponReady[w.weapon] && b.reserve>=w.reserveCost)
   for(const w of unlocked){
-    if(w.weapon==='ballista' && (enemies.some(e=>e.kind==='mantlet'||e.kind==='sapper'||e.kind==='king'||e.shield) || enemies.length>=2))
-      return {lane,id:'ballista'}
-    if(w.weapon==='fire_lance' && enemies.filter(e=>e.progress>=.55).length>=2)
-      return {lane,id:'fire_lance'}
-    if(w.weapon==='oil' && enemies.some(e=>e.progress>=.72))
-      return {lane,id:'oil'}
-    if(w.weapon==='mortar' && (enemies.length>=2 || enemies.some(e=>e.kind==='king')))
+    if(w.weapon==='mortar' && (enemies.length>=2 || enemies.some(e=>e.kind==='king' || e.kind==='ram' || e.kind==='guard')))
       return {lane,id:'mortar'}
+    if(w.weapon==='ballista')
+      return {lane,id:'ballista'}
+    if(w.weapon==='fire_lance' && enemies.some(e=>e.progress>=.45))
+      return {lane,id:'fire_lance'}
+    if(w.weapon==='oil' && enemies.some(e=>e.progress>=.65))
+      return {lane,id:'oil'}
+    if(w.weapon==='mortar')
+      return {lane,id:'mortar'}
+  }
+  return undefined
+}
+
+function findLoopholePull(b:Battle,lane:Road):BrickCoord|undefined {
+  const sec=b.structure[lane]
+  if(b.getGapWeapons(lane).some(w=>w.unlocked))return undefined
+  // Pop arch_ballista plug cleanly first.
+  if(!sec.cells[2]?.[0] && sec.cells[2]?.[1])return {lane,col:2,row:1}
+  // Prefer carving row 1..2 in middle columns (avoiding row 0 breach risk and piers).
+  for(const col of [2,3,1,4]){
+    if(col>=sec.cols)continue
+    for(const row of [2,1]){
+      const cell=sec.cells[col]?.[row]
+      if(!cell || cell.element==='pier' || cell.element==='keystone' || cell.element==='overhang')continue
+      const coord:BrickCoord={lane,col,row}
+      const prev=b.getPreview(coord)
+      if(!prev.opensBreach && prev.inwardCount===0)return coord
+    }
   }
   return undefined
 }
@@ -189,11 +212,7 @@ type FpsPolicyName='mixed'|'throwOnly'|'collapseGreedy'|'collapseAll'|'breachOnl
 const fpsPolicies:Record<FpsPolicyName,()=>Policy>={
   mixed:()=>b=>{
     const aim=urgentAim(b)
-    // Hold throw fire when baiting a shield guard / ram into an armed overhang trap on that lane.
-    const baiting=hasArmedTrap(b,aim) &&
-      b.enemies.some(e=>e.lane===aim && (e.kind==='guard'||e.kind==='ram') && e.progress>=.55 && e.progress<.9) &&
-      !b.enemies.some(e=>e.lane===aim && e.kind==='runner' && e.progress>=.7)
-    const input:Input={aim,depth:.65,fire:!baiting,combo:!baiting && b.enemies.length>=3 && !b.cooldown}
+    const input:Input={aim}
     const intruder=b.enemies.find(e=>e.phase==='inside')
     if(intruder){input.clearInside=intruder.lane;return input}
     for(const lane of roads){
@@ -206,21 +225,38 @@ const fpsPolicies:Record<FpsPolicyName,()=>Policy>={
       const pull=findSmartCollapse(b,lane)
       if(pull){input.pull=pull;input.pullAim=lane;return input}
     }
-    // Pop arch_ballista plug cleanly when ranged siege units hold the lane.
-    if(b.template==='arch_ballista'){
-      for(const lane of roads){
-        const sec=b.structure[lane]
-        const plug=sec.cells[2]?.[1]
-        if(!sec.cells[2]?.[0] && plug && !b.getGapWeapons(lane).find(w=>w.weapon==='ballista')?.unlocked){
-          if(b.enemies.some(e=>e.lane===lane && (e.kind==='ram'||e.kind==='sapper'||e.kind==='mantlet'||e.kind==='guard'))){
-            input.pull={lane,col:2,row:1};input.pullAim=lane;return input
-          }
-        }
-      }
-    }
     for(const lane of roads){
       const weapon=findWeaponAction(b,lane)
       if(weapon){input.weapon=weapon;return input}
+    }
+    for(const lane of roads){
+      if(b.enemies.some(e=>e.lane===lane && e.phase!=='inside')){
+        const loop=findLoopholePull(b,lane)
+        if(loop){input.pull=loop;input.pullAim=lane;return input}
+      }
+    }
+    // Repair any breach risk once spare bricks accumulate and immediate threats are addressed.
+    for(const lane of roads){
+      const repair=findBreachRepair(b,lane)
+      if(repair){input.repair=repair;return input}
+    }
+    // Fallback: single-brick pry throw at unshielded approaching enemies when weapons are cooling.
+    if(b.frame%36===0){
+      const target=b.enemies.find(e=>e.lane===aim && e.phase!=='inside' && !e.shield)
+      if(target){
+        const sec=b.structure[aim]
+        for(let col=1;col<sec.cols-1;col++){
+          for(let row=sec.rows-1;row>=1;row--){
+            const cell=sec.cells[col]?.[row]
+            if(!cell || cell.element==='pier' || cell.element==='keystone' || cell.element==='overhang' || cell.element==='charge')continue
+            const coord:BrickCoord={lane:aim,col,row}
+            const prev=b.getPreview(coord)
+            if(!prev.opensBreach && prev.inwardCount===0 && prev.clusters.length===0){
+              input.pull=coord;input.pullAim=aim;return input
+            }
+          }
+        }
+      }
     }
     return input
   },
@@ -294,18 +330,24 @@ const fpsPolicies:Record<FpsPolicyName,()=>Policy>={
     let lookLane:Road=1
     let insideSeenAt=-1
     return b=>{
-      if(b.frame%51===0)lookLane=urgentAim(b)
-      const input:Input={aim:lookLane,depth:.65,fire:b.frame%36<18,combo:b.frame%51===0 && b.enemies.length>=4 && !b.cooldown}
+      if(b.frame%30===0)lookLane=urgentAim(b)
+      const input:Input={aim:lookLane}
       const intruder=b.enemies.find(e=>e.phase==='inside')
       if(intruder){
         if(insideSeenAt<0)insideSeenAt=b.frame
-        if(b.frame-insideSeenAt>=90){input.clearInside=intruder.lane;insideSeenAt=-1;return input}
+        if(b.frame-insideSeenAt>=60){input.clearInside=intruder.lane;insideSeenAt=-1;return input}
       }else insideSeenAt=-1
-      if(b.frame%51===0){
+      if(b.frame%30===0){
+        const repair=findBreachRepair(b,lookLane)
+        if(repair){input.repair=repair;return input}
         const pull=findSmartCollapse(b,lookLane)
         if(pull){input.pull=pull;input.pullAim=lookLane;return input}
         const weapon=findWeaponAction(b,lookLane)
         if(weapon){input.weapon=weapon;return input}
+        if(b.enemies.some(e=>e.lane===lookLane && e.phase!=='inside')){
+          const loop=findLoopholePull(b,lookLane)
+          if(loop){input.pull=loop;input.pullAim=lookLane;return input}
+        }
       }
       return input
     }
@@ -365,16 +407,22 @@ function runFpsSuite(){
     const totalAmmo=list.reduce((s,r)=>s+r.ammo,0)
     return {wins,totalGate,totalAmmo,intrudes:list.reduce((s,r)=>s+r.intrudes,0),breachRisks:list.filter(r=>r.breachRisk).length}
   }
-  const summaryTable=names.map(p=>({policy:p,...scorePolicy(p)}))
+  const summaryTable=names.map(p=>({policy:p,...scorePolicy(p),crushed:byPolicy(p).reduce((s,r)=>s+r.crushed,0),weaponKills:byPolicy(p).reduce((s,r)=>s+r.weaponKills,0)}))
   console.table(summaryTable)
 
   const mixed=scorePolicy('mixed')
+  const throwOnly=scorePolicy('throwOnly')
+  const delayedFP=scorePolicy('delayedFP')
   const greedy=scorePolicy('collapseGreedy')
   const all=scorePolicy('collapseAll')
   const breach=scorePolicy('breachOnly')
 
   const assert=(ok:boolean,msg:string)=>{if(!ok)throw new Error(`FPS balance assertion failed: ${msg}`)}
+  assert(throwOnly.wins===0,`throwOnly must LOSE all stages in 3D structuralMode (got ${throwOnly.wins}/4)`)
   assert(mixed.wins===4,`mixed must win all 4 fpsStages (got ${mixed.wins}/4)`)
+  assert(delayedFP.wins===4,`delayedFP must win all 4 fpsStages (got ${delayedFP.wins}/4)`)
+  const mixedCrushed=byPolicy('mixed').reduce((s,r)=>s+r.crushed,0)
+  assert(mixedCrushed>0,`mixed must get collapse kills (got crushed=${mixedCrushed})`)
   assert(all.wins<mixed.wins || all.totalGate<mixed.totalGate,
     `collapseAll should perform worse or lose vs mixed (collapseAll=${JSON.stringify(all)}, mixed=${JSON.stringify(mixed)})`)
   assert(greedy.wins<mixed.wins || greedy.totalGate<mixed.totalGate || greedy.totalAmmo<mixed.totalAmmo,

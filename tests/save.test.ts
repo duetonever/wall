@@ -153,11 +153,26 @@ test('结构战役使用关卡模板与波次，v1 存档按需附加并恢复�
   expect(run.template).toBe('overhang_trap')
   expect(run.battle.template).toBe(run.template)
   expect(run.battle.structuralMode).toBe(true)
+  expect(run.battle.reserve).toBe(2)
   const data=JSON.parse(run.snapshot())
   expect(data).toMatchObject({version:1,template:run.template,structuralMode:true})
   const restored=Campaign.resume(JSON.stringify(data)).run
   expect(restored.template).toBe(run.template)
   expect(restored.battle.template).toBe(run.template)
   expect(restored.battle.structuralMode).toBe(true)
+  expect(restored.battle.reserve).toBe(2)
   expect(restored.battle.schedule).toEqual(run.battle.schedule)
+
+  // Stage 3 deploy in structuralMode retains Math.min(30, battle.reserve + 4) and validates cleanly on resume.
+  restored.battle.result='won'
+  restored.choose('shards')
+  restored.battle.result='won'
+  restored.choose('double')
+  restored.battle.result='won'
+  restored.battle.reserve=5
+  const shop=restored.rebuild()
+  restored.deploy(shop)
+  expect(restored.battle.reserve).toBe(9)
+  const stage4=Campaign.resume(restored.snapshot()).run
+  expect(stage4.battle.reserve).toBe(9)
 })

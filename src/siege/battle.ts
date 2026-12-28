@@ -255,9 +255,14 @@ export class Battle {
     }
     if (e.hp <= 0) {
       this.stats.kills++
-      if (opts?.source === 'collapse') this.tacticalStats.crushed++
+      if (opts?.source === 'collapse') {
+        this.tacticalStats.crushed++
+        this.reserve += 1
+      }
       if (opts?.source === 'weapon') this.tacticalStats.weaponKills++
-      if (e.phase === 'inside') this.tacticalStats.intruders++
+      if (this.structuralMode && (e.kind === 'ram' || e.kind === 'king')) {
+        this.reserve += 1
+      }
       if (e.summoner) {
         for (let i = this.schedule.length - 1; i >= this.cursor; i--)
           if (this.schedule[i].summoned) this.schedule.splice(i, 1)
@@ -313,6 +318,10 @@ export class Battle {
     const target = f.target.hp > 0 ? f.target : this.target(f.target.lane, f.target.progress)
     if (!target) {this.visual('burst', f.target); return}
     const {base, extra} = recipe(f.load.bricks)
+    if (this.structuralMode && target.shield) {
+      this.visual('block', target)
+      return
+    }
     if (target.shield && !f.combo && base !== 'heavy' && base !== 'bomb') {
       target.shield = false
       this.visual('block', target)
@@ -460,9 +469,9 @@ export class Battle {
       )
       for (const e of inZone) {
         if (e.hp <= 0) continue
-        // Falling masonry hits the whole crush zone and ignores shields; the king takes 35%.
-        const damage = e.kind === 'king' ? Math.max(1, Math.round(cluster.damage * 0.35)) : cluster.damage
-        this.hit(e, damage, 0, {source: 'collapse', raw: true, ignoreShield: true})
+        // Falling masonry hits the whole crush zone and strips shields; the king takes 65%.
+        const damage = e.kind === 'king' ? Math.max(1, Math.round(cluster.damage * 0.65)) : cluster.damage
+        this.hit(e, damage, 0, {source: 'collapse', raw: true})
         if (e.hp > 0) {
           e.stun = Math.max(e.stun, collapseStun)
           if (e.kind === 'king') e.armorCrack = Math.max(e.armorCrack ?? 0, armorCrackTicks)
@@ -502,28 +511,33 @@ export class Battle {
 
     if (id === 'ballista') {
       this.effects.push({kind: 'ballista', at: at(.62), frame: this.frame, weapon: id})
-      const targets = this.enemies.filter(e => e.lane === lane && e.phase !== 'inside').sort((a, b) => b.progress - a.progress)
+      const priority = (e: Enemy): number =>
+        (e.kind === 'sapper' || e.kind === 'mantlet' || e.kind === 'ram' || e.kind === 'king' || !!e.shield) ? 1 : 0
+      const targets = this.enemies
+        .filter(e => e.lane === lane && e.phase !== 'inside')
+        .sort((a, b) => priority(b) - priority(a) || b.progress - a.progress)
+        .slice(0, 2)
       for (const e of targets) this.hit(e, 4, 0, {source: 'weapon'})
     } else if (id === 'oil') {
       this.effects.push({kind: 'oil', at: at(.9), frame: this.frame, weapon: id})
       this.rubbleZones.push({
         lane,
-        minProgress: .72,
+        minProgress: .65,
         maxProgress: 1,
         untilFrame: this.frame + rubbleTicks,
         kind: 'oil',
         startFrame: this.frame
       })
       const targets = this.enemies
-        .filter(e => e.lane === lane && e.phase !== 'inside' && e.progress >= .72 - 1e-9 && e.progress <= 1 + 1e-9)
+        .filter(e => e.lane === lane && e.phase !== 'inside' && e.progress >= .65 - 1e-9 && e.progress <= 1 + 1e-9)
         .sort((a, b) => b.progress - a.progress)
-      for (const e of targets) this.hit(e, 2, 0, {source: 'weapon'})
+      for (const e of targets) this.hit(e, 3, 0, {source: 'weapon', ignoreShield: true})
     } else if (id === 'fire_lance') {
       this.effects.push({kind: 'flame', at: at(.78), frame: this.frame, weapon: id})
       const targets = this.enemies
-        .filter(e => e.lane === lane && e.phase !== 'inside' && e.progress >= .55 - 1e-9 && e.progress <= 1 + 1e-9)
+        .filter(e => e.lane === lane && e.phase !== 'inside' && e.progress >= .45 - 1e-9 && e.progress <= 1 + 1e-9)
         .sort((a, b) => b.progress - a.progress)
-      for (const e of targets) this.hit(e, 3, 0, {source: 'weapon'})
+      for (const e of targets) this.hit(e, 4, 0, {source: 'weapon'})
       const charges: BrickCoord[] = []
       const section = this.structure[lane]
       for (let col = 0; col < section.cols; col++) {
@@ -540,26 +554,26 @@ export class Battle {
       if (candidates.length) {
         let best = -1
         for (const c of candidates) {
-          const density = laneEnemies.filter(e => Math.abs(e.progress - c.progress) <= .26).length
+          const density = laneEnemies.filter(e => Math.abs(e.progress - c.progress) <= .30).length
           if (density > best) {best = density; anchor = c.progress}
         }
       }
       this.effects.push({kind: 'mortar', at: at(anchor), frame: this.frame, weapon: id})
       const targets = laneEnemies
-        .filter(e => Math.abs(e.progress - anchor) <= .26)
+        .filter(e => Math.abs(e.progress - anchor) <= .30)
         .sort((a, b) => b.progress - a.progress)
       for (const e of targets) {
-        this.hit(e, 4, 0, {source: 'weapon'})
+        this.hit(e, 5, 0, {source: 'weapon'})
         if (e.hp > 0) {
-          e.progress = Math.max(0, e.progress - .18)
-          e.stun = Math.max(e.stun, 60)
+          e.progress = Math.max(0, e.progress - .22)
+          e.stun = Math.max(e.stun, 75)
           this.visual('push', e)
         }
       }
       this.rubbleZones.push({
         lane,
-        minProgress: Math.max(0, anchor - .26),
-        maxProgress: Math.min(1, anchor + .26),
+        minProgress: Math.max(0, anchor - .30),
+        maxProgress: Math.min(1, anchor + .30),
         untilFrame: this.frame + rubbleTicks,
         kind: 'crater',
         startFrame: this.frame
@@ -680,11 +694,14 @@ export class Battle {
   }
 
   private slowFactor(e: Enemy) {
+    let factor = 1
     for (const z of this.rubbleZones) {
       if (z.lane !== e.lane || z.untilFrame <= this.frame) continue
-      if (e.progress >= z.minProgress && e.progress <= z.maxProgress) return .65
+      if (e.progress >= z.minProgress && e.progress <= z.maxProgress) {
+        factor = Math.min(factor, z.kind === 'oil' ? .55 : .65)
+      }
     }
-    return 1
+    return factor
   }
 
   private burnZones() {
@@ -697,7 +714,7 @@ export class Battle {
       for (const e of [...this.enemies]) {
         if (e.lane !== z.lane || e.phase === 'inside' || e.hp <= 0) continue
         if (e.progress < z.minProgress || e.progress > z.maxProgress) continue
-        this.hit(e, 1, 0, {source: 'weapon'})
+        this.hit(e, 1, 0, {source: 'weapon', ignoreShield: true})
       }
     }
   }
@@ -790,6 +807,7 @@ export class Battle {
         e.phase = 'inside'
         e.insideProgress = 0
         e.progress = 1
+        this.tacticalStats.intruders++
         this.visual('intrude', e)
         continue
       }
@@ -886,16 +904,18 @@ export class Battle {
       if (f.combo) this.bestCombo = Math.max(this.bestCombo, this.stats.kills - kills)
     }
     this.flights = this.flights.filter(f => this.frame < f.start + f.duration)
-    if (input.fire) {
-      this.controls.firing++
-      if (!this.enemies.some(e => e.lane === input.aim)) this.controls.empty++
-    }
-    const combo = !!input.combo && this.frame >= this.nextCombo
-    if (combo || input.fire && this.frame >= this.nextFire) {
-      const e = combo && input.targetKing
-        ? this.enemies.find(enemy => enemy.kind === 'king' && enemy.lane === input.aim)
-        : this.target(input.aim, input.depth, input.offset)
-      if (e) this.shoot(e, combo)
+    if (!this.structuralMode) {
+      if (input.fire) {
+        this.controls.firing++
+        if (!this.enemies.some(e => e.lane === input.aim)) this.controls.empty++
+      }
+      const combo = !!input.combo && this.frame >= this.nextCombo
+      if (combo || input.fire && this.frame >= this.nextFire) {
+        const e = combo && input.targetKing
+          ? this.enemies.find(enemy => enemy.kind === 'king' && enemy.lane === input.aim)
+          : this.target(input.aim, input.depth, input.offset)
+        if (e) this.shoot(e, combo)
+      }
     }
     this.burnZones()
     this.march()

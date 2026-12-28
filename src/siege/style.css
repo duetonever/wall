@@ -106,12 +106,13 @@ body.play #marks{cursor:none}
 kbd{display:inline-grid;place-content:center;min-width:22px;height:22px;border:1.5px solid #6a7383;border-radius:5px;background:#2a2f38;box-shadow:0 1px #000,0 2px #0006;color:var(--ink);font:bold 13px Arial;padding:0 3px}
 kbd+kbd{margin-left:-5px}
 body.inShop #arena,body.inShop #shortcuts{display:none}
+body.fpsMode #loadout{display:none!important}
 body.inShop main{width:min(96%,1210px)}
 body.inShop #pause{visibility:hidden}
 
 
 /* Intermissions */
-dialog{width:min(94vw,510px);max-height:93svh;border:2px solid #5a5244;border-radius:14px;background:var(--paper);color:#2b2418;box-shadow:0 0 0 1px #0b0d11,0 0 0 4px #2a2f38,0 0 0 5px #0b0d11,0 18px 50px #000c;padding:28px;text-align:center;overflow:auto;overscroll-behavior:contain;background-image:radial-gradient(ellipse at 50% 0%,#f3ead4 0%,#e2d4b2 70%,#d2c19a 100%)}
+dialog{--pine:#185a64;--red:#8f2d18;width:min(94vw,510px);max-height:93svh;border:2px solid #5a5244;border-radius:14px;background:var(--paper);color:#2b2418;box-shadow:0 0 0 1px #0b0d11,0 0 0 4px #2a2f38,0 0 0 5px #0b0d11,0 18px 50px #000c;padding:28px;text-align:center;overflow:auto;overscroll-behavior:contain;background-image:radial-gradient(ellipse at 50% 0%,#f3ead4 0%,#e2d4b2 70%,#d2c19a 100%)}
 dialog[open]{animation:present .2s ease-out;outline:none}
 @keyframes present{from{transform:translateY(18px) scale(.98);opacity:.5}}
 dialog::backdrop{background:#06080caa;backdrop-filter:blur(3px)}
@@ -543,6 +544,8 @@ body.tactical #coachBanner{top:56px}
 #slowmoBar.active i{background:linear-gradient(90deg,#6a5acd,#b98cf0);box-shadow:0 0 8px #b98cf0}
 #slowmoBar.active span{color:#d9c2ff}
 #lockPrompt{left:50%;top:12px;translate:-50% 0;z-index:6;display:flex;align-items:center;gap:8px;padding:6px 14px;border:1px solid #c9a55a88;border-radius:999px;background:#1b1f26d9;color:var(--ink);box-shadow:0 2px 14px #0008;white-space:nowrap;transition:opacity .2s}
+#lockPrompt.compact{left:auto;right:12px;top:12px;translate:0 0;padding:5px 12px;gap:6px;background:#141820cc}
+#lockPrompt.compact svg{display:none}
 #lockPrompt svg{width:16px;height:16px;flex:none;color:var(--gold);stroke-width:2}
 #lockPrompt b{font:800 12px var(--title);color:#f3ead4;text-shadow:0 1px 2px #000}
 #lockPrompt span{font-size:11px;color:#b9cfc8;text-shadow:0 1px #000}

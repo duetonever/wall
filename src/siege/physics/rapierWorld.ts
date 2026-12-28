@@ -50,6 +50,7 @@ export interface ActiveBrick {
 interface BrickRecord extends ActiveBrick {
   active: boolean
   debris: boolean
+  landed: boolean
   age: number
   born: number
   sleeping: boolean
@@ -63,6 +64,7 @@ function record(debris: boolean): BrickRecord {
   return {
     active: false,
     debris,
+    landed: false,
     age: 0,
     born: 0,
     sleeping: false,
@@ -87,6 +89,7 @@ export class RapierWorld {
   private readonly boxes: ColliderBox[]
   private readonly bricks: BrickRecord[] = []
   private readonly debris: BrickRecord[] = []
+  private readonly groundImpacts: T.Vector3[] = []
   private serial = 0
   private accumulator = 0
   private characterGrounded = true
@@ -295,6 +298,7 @@ export class RapierWorld {
   ): void {
     item.active = true
     item.sleeping = false
+    item.landed = false
     item.age = 0
     item.born = ++this.serial
     item.alpha = 1
@@ -417,6 +421,7 @@ export class RapierWorld {
 
   private recycle(item: BrickRecord): void {
     item.active = false
+    item.landed = false
     item.alpha = 0
     item.sleeping = true
     item.velocity.set(0, 0, 0)
@@ -431,21 +436,30 @@ export class RapierWorld {
 
   private updateLifecycle(item: BrickRecord, dt: number): void {
     item.age += dt
-    item.alpha = item.age <= 3.5 ? 1 : Math.max(0, 1 - (item.age - 3.5) / 1.5)
-    if (item.age > 3.5) {
+    if (!item.debris && !item.landed && item.age > .08 && item.position.y < .62 && item.velocity.y < -.8) {
+      item.landed = true
+      this.groundImpacts.push(new T.Vector3(item.position.x, .22, item.position.z))
+    }
+    item.alpha = item.age <= 4.2 ? 1 : Math.max(0, 1 - (item.age - 4.2) / .8)
+    if (item.age > 4.2) {
       if (item.body) {
-        item.body.setLinearDamping(1.15)
-        item.body.setAngularDamping(1.65)
+        item.body.setLinearDamping(1.35)
+        item.body.setAngularDamping(1.85)
       } else {
-        item.velocity.multiplyScalar(Math.exp(-3.2 * dt))
-        item.angularVelocity.multiplyScalar(Math.exp(-3.5 * dt))
+        item.velocity.multiplyScalar(Math.exp(-3.6 * dt))
+        item.angularVelocity.multiplyScalar(Math.exp(-3.8 * dt))
       }
-      if (item.age > 4.05) {
+      if (item.age > 4.65) {
         item.sleeping = true
         item.body?.sleep()
       }
     }
     if (item.age >= 5 || item.position.y < -9) this.recycle(item)
+  }
+
+  consumeGroundImpacts(): T.Vector3[] {
+    if (!this.groundImpacts.length) return []
+    return this.groundImpacts.splice(0, this.groundImpacts.length)
   }
 
   private stepAnalytic(item: BrickRecord, dt: number): void {
@@ -487,8 +501,10 @@ export class RapierWorld {
         try {
           const position = item.body.translation()
           const rotation = item.body.rotation()
+          const velocity = item.body.linvel()
           item.position.set(position.x, position.y, position.z)
           item.quaternion.set(rotation.x, rotation.y, rotation.z, rotation.w)
+          item.velocity.set(velocity.x, velocity.y, velocity.z)
           item.sleeping = item.body.isSleeping()
         } catch {
           item.body = undefined

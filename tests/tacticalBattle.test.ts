@@ -129,10 +129,10 @@ describe('M1-B 结构战术接入', () => {
       battle.tick({aim: 0})
     }
 
-    // First runner was killed inside the walls.
+    // First runner was killed inside the walls; second runner also entered inside before t=220.
     expect(cleared).toBe(true)
     expect(sawIntrude).toBe(true)
-    expect(battle.tacticalStats.intruders).toBe(1)
+    expect(battle.tacticalStats.intruders).toBe(2)
     expect(battle.stats.kills).toBe(1)
 
     // Let the second runner slip through and reach the inner keep.
@@ -166,12 +166,12 @@ describe('M1-B 结构战术接入', () => {
       const king = battle.enemies.find(e => e.kind === 'king')!
       const hpBefore = king.hp
       expect(battle.fireHeavyWeapon(0, 'oil')).toBe(true)
-      expect(king.hp).toBe(hpBefore - 2)
+      expect(king.hp).toBe(hpBefore - 3)
       expect(battle.effects.some(e => e.kind === 'oil')).toBe(true)
       expect(battle.rubbleZones.some(z => z.kind === 'oil' && z.lane === 0)).toBe(true)
 
       for (let t = 0; t < 61; t++) battle.tick({aim: 0})
-      expect(king.hp).toBeLessThan(hpBefore - 2)
+      expect(king.hp).toBeLessThan(hpBefore - 3)
       expect(battle.fireHeavyWeapon(0, 'oil')).toBe(false)
     }
 
@@ -200,8 +200,8 @@ describe('M1-B 结构战术接入', () => {
       const kingHp = king.hp
       const reserve = battle.reserve
       expect(battle.fireHeavyWeapon(0, 'fire_lance')).toBe(true)
-      expect(battle.reserve).toBe(reserve - 1)
-      expect(king.hp).toBe(kingHp - 3)
+      expect(battle.reserve).toBe(reserve)
+      expect(king.hp).toBe(kingHp - 4)
       expect(battle.enemies.some(e => e.kind === 'guard' && e.progress > .65 && e.progress < .75)).toBe(false)
       expect(battle.enemies.some(e => e.kind === 'guard' && e.progress < .3)).toBe(true)
       expect(battle.tacticalStats.weaponKills).toBeGreaterThanOrEqual(1)
@@ -211,7 +211,7 @@ describe('M1-B 结构战术接入', () => {
       expect(battle.structure[0].cells[4][1]?.element).not.toBe('charge')
     }
 
-    // Mortar: a 3x2 top opening unlocks it; densest cluster takes 4 damage, stun, knockback and crater.
+    // Mortar: a 3x2 top opening unlocks it; densest cluster takes 5 damage, stun >= 75, knockback 0.22 and crater.
     {
       const battle = new Battle(
         fullWall(),
@@ -240,9 +240,9 @@ describe('M1-B 结构战术接入', () => {
       const resolved = (() => {
         expect(battle.fireHeavyWeapon(0, 'mortar')).toBe(true)
         expect(battle.effects.some(e => e.kind === 'mortar')).toBe(true)
-        expect(king.hp).toBe(18)
-        expect(king.progress).toBeLessThan(.45)
-        expect(king.stun).toBeGreaterThanOrEqual(60)
+        expect(king.hp).toBe(17)
+        expect(king.progress).toBeLessThan(.40)
+        expect(king.stun).toBeGreaterThanOrEqual(75)
         expect(battle.rubbleZones.some(z => z.kind === 'crater' && z.lane === 0)).toBe(true)
         expect(battle.tacticalStats.weaponKills).toBeGreaterThanOrEqual(2)
         const far = battle.enemies.find(e => e.kind === 'guard' && e.progress < .3)
@@ -502,11 +502,119 @@ describe('M1-B 结构战术接入', () => {
       const fps2OpeningSkulls = fpsStages[1].filter(s => s.time === 0 && s.kind === 'skull')
       expect(fps2OpeningSkulls.every(s => s.progress === .55)).toBe(true)
       for (const stage of fpsStages) {
-        const shieldedGuards = stage.filter(s => s.kind === 'guard' && s.shield)
-        expect(shieldedGuards.length).toBeLessThanOrEqual(3)
+        const guards = stage.filter(s => s.kind === 'guard')
+        expect(guards.length).toBeGreaterThan(0)
+        expect(guards.every(s => s.shield)).toBe(true)
       }
-      expect(fpsStages[2].filter(s => s.kind === 'guard' && !s.shield).length).toBeGreaterThan(0)
-      expect(fpsStages[3].filter(s => s.kind === 'guard' && !s.shield).length).toBeGreaterThan(0)
+    }
+  })
+
+  it('M1 核心平衡：禁用 2D 旁路、普通石砖不破盾、床弩限 2 目标优先级、坍塌与重型击杀奖备砖', () => {
+    // 1. structuralMode ignores input.fire and input.combo
+    {
+      const battle = new Battle(
+        fullWall(),
+        [{lane: 1, time: 0, progress: .4, kind: 'skull', offset: 0}],
+        5, 0, [], {structuralMode: true}
+      )
+      for (let i = 0; i < 60; i++) battle.tick({aim: 1, fire: true, combo: true})
+      expect(battle.stats.throws).toBe(0)
+      expect(battle.stats.combos).toBe(0)
+      expect(battle.flights).toHaveLength(0)
+    }
+
+    // 2. Single brick pull throw deals 0 dmg and does NOT strip shield in structuralMode
+    {
+      const battle = new Battle(
+        fullWall(),
+        [{lane: 1, time: 0, progress: .5, kind: 'guard', shield: true, offset: 0}],
+        5, 0, [], {structuralMode: true}
+      )
+      battle.tick({aim: 1})
+      expect(battle.pullBrick({lane: 1, col: 2, row: 3}, 1, 'player')).toBe(true)
+      for (let i = 0; i < 25; i++) battle.tick({aim: 1})
+      const guard = battle.enemies[0]!
+      expect(guard.hp).toBe(2)
+      expect(guard.shield).toBe(true)
+      expect(battle.effects.some(e => e.kind === 'block')).toBe(true)
+    }
+
+    // 3. Ballista hits at most 2 targets, prioritizing siege/shielded units first and stripping shields
+    {
+      const battle = new Battle(
+        fullWall(),
+        [
+          {lane: 0, time: 0, progress: .8, kind: 'skull', offset: 0},
+          {lane: 0, time: 0, progress: .4, kind: 'sapper', shield: true, offset: 0},
+          {lane: 0, time: 0, progress: .5, kind: 'mantlet', shield: true, offset: 0}
+        ],
+        5, 0, [], {structuralMode: true}
+      )
+      carve(battle, [{lane: 0, col: 2, row: 1}, {lane: 0, col: 2, row: 2}])
+      battle.tick({aim: 0})
+      expect(battle.fireHeavyWeapon(0, 'ballista')).toBe(true)
+      // Skull at 0.8 was skipped in favor of mantlet (0.5) and sapper (0.4); both killed (4 dmg) leaving skull untouched.
+      expect(battle.enemies.some(e => e.kind === 'skull')).toBe(true)
+      expect(battle.enemies.some(e => e.kind === 'sapper')).toBe(false)
+      expect(battle.enemies.some(e => e.kind === 'mantlet')).toBe(false)
+      expect(battle.enemies).toHaveLength(1)
+    }
+
+    // 4. Collapse kill awards +1 reserve; ram/king kill awards +1 reserve; king takes 65% collapse dmg
+    {
+      const battle = new Battle(
+        fullWall(),
+        [
+          {lane: 1, time: 0, progress: .85, kind: 'guard', shield: true, offset: 0},
+          {lane: 1, time: 0, progress: .85, kind: 'king', offset: 0}
+        ],
+        5, 0, [], {template: 'overhang_trap', structuralMode: true}
+      )
+      battle.tick({aim: 1})
+      expect(battle.pullBrick({lane: 1, col: 2, row: 1}, 1, 'player')).toBe(true)
+      for (let i = 0; i < 30; i++) battle.tick({aim: 1})
+      expect(battle.tacticalStats.crushed).toBe(1)
+      expect(battle.reserve).toBe(1)
+      const king = battle.enemies.find(e => e.kind === 'king')!
+      // overhang_trap col 2 rows 2+3 = 15 dmg; 65% = Math.round(9.75) = 10 -> 22 - 10 = 12
+      expect(king.hp).toBe(12)
+    }
+  })
+
+  it('败北诊断优先播报突入马道与破门，并拆分撞墙与破门统计', async () => {
+    const prevDoc = (globalThis as {document?: unknown}).document
+    const dialog = {
+      className: '',
+      innerHTML: '',
+      open: false,
+      scrollTop: 0,
+      showModal() {this.open = true},
+      focus() {},
+      close() {this.open = false}
+    }
+    const prevBody = (globalThis as {document?: {body?: unknown}}).document?.body
+    ;(globalThis as {document?: unknown}).document = {
+      getElementById: () => dialog,
+      body: {classList: {add() {}, remove() {}}}
+    }
+    try {
+      const {endPanel} = await import('../src/siege/panels')
+      const run = new Campaign(45, false, true)
+      run.battle.tacticalStats.collapses = 0
+      run.battle.tacticalStats.intruders = 1
+      run.battle.stats.breaches = 5
+      run.battle.crashed = 7
+      run.battle.gate = 0
+      run.battle.result = 'lost'
+      endPanel(run)
+      expect(dialog.innerHTML).toContain('突入马道')
+      expect(dialog.innerHTML).not.toContain('尚未触发「外塌倒塌」')
+      expect(dialog.innerHTML).toContain('撞墙 <b>2</b>')
+      expect(dialog.innerHTML).toContain('破门 <b>5</b>')
+    } finally {
+      if (prevDoc === undefined) delete (globalThis as {document?: unknown}).document
+      else (globalThis as {document?: unknown}).document = prevDoc
+      void prevBody
     }
   })
 })

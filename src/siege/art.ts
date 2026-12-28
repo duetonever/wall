@@ -14,11 +14,11 @@ export const intros=[
 ]
 export const mini=(pile:Stack)=>`<div class="mini" title="${pile.map(b=>blockNames[b]).join('、')}">${pile.map(k=>`<i class="${k}"></i>`).join('')}</div>`
 export const prizes:Record<Reward,{name:string;tag:string;desc:string}>={
-  shards:{name:'碎石阵',tag:'升级',desc:'备用齐射（Space）多射出 3 枚碎石，自动追击最接近城墙的敌人。'},
-  spring:{name:'弹簧砖 × 4',tag:'特效砖',desc:'优先补充至外侧垛位。单投可击退敌人，齐射上层可跳击邻路。'},
-  double:{name:'双重投掷',tag:'升级',desc:'每连续投掷 4 次追加一发相同砖石，不额外消耗城墙砖块。'},
+  shards:{name:'碎石阵',tag:'升级',desc:'组合石击或碎石齐射时多飞出 3 枚碎石，自动追击最接近城墙的敌人。'},
+  spring:{name:'弹簧砖 × 4',tag:'特效砖',desc:'优先补充至外侧垛位。撬砖单投可击退敌人，叠层引动可跳击邻路。'},
+  double:{name:'双重投掷',tag:'升级',desc:'每连续撬投 4 次追加一发相同砖石，不额外消耗城墙砖块。'},
   salvage:{name:'回收架',tag:'升级',desc:'每击破 6 名敌人回收 1 块备砖，自动补入最薄的一路或储备。'},
-  bomb:{name:'火药砖 × 4',tag:'特效砖',desc:'优先补充至外侧垛位。单投引发范围爆炸，齐射上层可追加爆炸。'},
+  bomb:{name:'火药砖 × 4',tag:'特效砖',desc:'优先补充至外侧垛位。撬砖单投引发范围爆炸，叠层引动可追加爆破。'},
   repair:{name:'工兵队',tag:'补给',desc:'补充 20 块石砖并恢复 1 点城门耐久，溢出部分存入备用砖（可供重武与 R 补墙）。'}
 }
 const front:Record<Block,string>={ice:'#73dcff',magnet:'#be93f0',stone:'#a2bcc8',spring:'#42c397',heavy:'#e35634',bomb:'#f8a334'}

@@ -100,7 +100,6 @@ export const fpsStages:Spawn[][]=[
   ])
 ]
 
-// Apply shields to vanguard guards only rather than every guard in the wave.
 for (const stage of fpsStages) {
-  for (const enemy of stage.filter(e => e.kind === 'guard').slice(0, 3)) enemy.shield = true
+  for (const enemy of stage.filter(e => e.kind === 'guard')) enemy.shield = true
 }

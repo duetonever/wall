@@ -16,6 +16,7 @@ export interface FpsHudState {
   slowMoEnergy: number
   slowMoActive: boolean
   mode: string
+  readyLabel?: string
   aimLane: Road
   playerX?: number
   playerYaw?: number
@@ -66,6 +67,7 @@ export class FpsHud {
   private readonly slowmoFill: HTMLElement
   private readonly tacticalBadge: HTMLElement
   private readonly lockPrompt: HTMLElement
+  private readonly attackBtn: HTMLButtonElement | null
   private lastRadar = -Infinity
   private collapsed = false
 
@@ -100,6 +102,7 @@ export class FpsHud {
     this.slowmoFill = q('#slowmoBar .track i')
     this.tacticalBadge = q('#tacticalBadge')
     this.lockPrompt = q('#lockPrompt')
+    this.attackBtn = doc.querySelector<HTMLButtonElement>('#attack')
   }
 
   // --- WeakMap key-diff primitives (collision-free) -------------------------
@@ -186,10 +189,63 @@ export class FpsHud {
 
     const inActivePlay = state.mode === 'playing' || state.mode === 'trial'
     const hideLock = !inActivePlay || state.locked || state.tacticalMode || !!state.modalOpen || !!state.introOverview
-      || (!!state.lockUnsupported && !!state.hasInteractedUnlocked)
     this.setHidden(this.lockPrompt, hideLock)
-    if (!hideLock && state.lockUnsupported) {
-      this.setHtml(this.lockPrompt, '<b>无锁模式</b><span>拖拽画面/方向键转视角 · 点击撬砖 · 右键重武</span>')
+    if (!hideLock) {
+      const unlockedPill = !!state.lockUnsupported || !!state.hasInteractedUnlocked
+      this.setClass(this.lockPrompt, unlockedPill ? 'compact' : '')
+      if (unlockedPill) {
+        this.setHtml(this.lockPrompt, '<b>无锁模式</b><span>拖拽/方向键转向</span>')
+      } else {
+        this.setHtml(this.lockPrompt, '<b>点击画面锁定准星</b><span>WASD 巡防 · 左键撬砖 · 右键重武 · C 探头 · Q 慢放</span>')
+      }
+    }
+    if (this.attackBtn) {
+      if (state.mode === 'playing') {
+        this.updateAttackButton(battle, state)
+      } else {
+        this.cache.delete(this.attackBtn)
+        if (state.mode === 'ready') {
+          const readyLabel = state.readyLabel ?? '开始迎战'
+          if (!this.attackBtn.textContent?.includes(readyLabel)) {
+            this.attackBtn.textContent = readyLabel
+          }
+          this.attackBtn.classList.toggle('waiting', false)
+          this.attackBtn.disabled = false
+        }
+      }
+    }
+  }
+
+  private updateAttackButton(battle: Battle, state: FpsHudState): void {
+    const btn = this.attackBtn!
+    if (btn.dataset) delete btn.dataset.content
+    const statuses = battle.getGapWeapons(state.aimLane)
+    const active = state.activeTool !== 'prybar' ? statuses.find(s => s.weapon === state.activeTool) : undefined
+    const bestReady = statuses.find(s => s.unlocked && battle.frame >= battle.weaponReady[s.weapon] && battle.reserve >= WEAPON_SPECS[s.weapon].reserveCost)
+    const chosen = active?.unlocked ? active : (bestReady ?? statuses.find(s => s.unlocked))
+    const labels: Record<WeaponId, string> = {
+      ballista: '发射床弩',
+      oil: '倾倒滚油',
+      fire_lance: '喷射烈焰',
+      mortar: '发射臼炮'
+    }
+    if (!chosen) {
+      this.setText(btn, '撬砖开孔')
+      btn.classList.toggle('waiting', false)
+      btn.disabled = true
+      return
+    }
+    const spec = WEAPON_SPECS[chosen.weapon]
+    const remaining = battle.weaponReady[chosen.weapon] - battle.frame
+    if (remaining > 0) {
+      this.setText(btn, `${labels[chosen.weapon]} ${(remaining / 60).toFixed(1)}s`)
+      btn.classList.toggle('waiting', true)
+      btn.style.setProperty('--cool', `${Math.round((1 - remaining / spec.cooldownTicks) * 100)}%`)
+      btn.disabled = true
+    } else {
+      this.setText(btn, labels[chosen.weapon])
+      btn.classList.toggle('waiting', false)
+      btn.disabled = false
     }
   }
 
@@ -394,8 +450,8 @@ export class FpsHud {
 
       let text: string
       if (!unlocked) text = '未解锁'
-      else if (cooling) text = `${pct}%`
-      else if (battle.reserve < spec.reserveCost) text = `缺${spec.reserveCost}备砖`
+      else if (cooling) text = active ? `冷却 ${pct}%` : `${pct}%`
+      else if (active) text = '使用中'
       else if (status?.gap) text = `豁口 ${status.gap.width}×${status.gap.height}`
       else text = '就绪'
       this.setText(slot.small, text)

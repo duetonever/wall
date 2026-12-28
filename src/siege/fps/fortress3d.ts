@@ -330,17 +330,17 @@ export function buildMedievalFortressScene(
     staticOccluders.push(box(root, stone, x, .69, wallZ + .14, 1.65, 1.38, 2.19))
     box(root, darkStone, x, .26, wallZ + .14, 1.78, .38, 2.34)
     box(root, brickMaterials.pier, x, .76, wallZ + .14, 1.71, .12, 2.25)
-    // Eye-level embrasure window (y: 1.38..2.26, clear opening 0.65m wide)
+    // Eye-level embrasure window (y: 1.38..2.26, clear opening 0.86m wide)
     for (const side of [-1, 1]) {
-      staticOccluders.push(box(root, stone, x + side * .575, 1.82, wallZ + .14, .5, .88, 2.19))
+      staticOccluders.push(box(root, stone, x + side * .6275, 1.82, wallZ + .14, .395, .88, 2.19))
       // Forged vertical framing straps on the jambs
-      box(root, iron, x + side * .58, 1.9, wallZ + 1.255, .075, 2.2, .045)
+      box(root, iron, x + side * .63, 1.9, wallZ + 1.255, .075, 2.2, .045)
     }
-    // Sill & lintel trim + thin vertical iron window bars (see-through!)
-    box(root, darkStone, x, 1.37, wallZ + .14, .72, .07, 2.24, false)
-    box(root, darkStone, x, 2.27, wallZ + .14, .72, .07, 2.24, false)
-    for (const dx of [-.16, .16]) {
-      box(root, iron, x + dx, 1.82, wallZ - .18, .052, .88, .07, false)
+    // Sill & lintel trim + thinner vertical iron window bars (see-through!)
+    box(root, darkStone, x, 1.37, wallZ + .14, .93, .07, 2.24, false)
+    box(root, darkStone, x, 2.27, wallZ + .14, .93, .07, 2.24, false)
+    for (const dx of [-.22, .22]) {
+      box(root, iron, x + dx, 1.82, wallZ - .18, .034, .88, .048, false)
     }
     // Upper pier cap (y: 2.26..3.68) matching the 3.29m FPS brick wall height
     staticOccluders.push(box(root, stone, x, 2.97, wallZ + .14, 1.65, 1.42, 2.19))

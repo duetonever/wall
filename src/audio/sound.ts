@@ -6,7 +6,7 @@ import bell from './rotate.wav?inline'
 
 // Each note reuses a decoded CC0 recording layered with zero-footprint Web Audio
 // synthesis for elemental/tactile distinction (ice, magnet, shield, breach, phase).
-type Cue = 'pick' | 'throw' | 'break' | 'hit' | 'blast' | 'win' | 'lose' | 'ready' | 'bounce' | 'heavy' | 'echo' | 'recover' | 'warning' | 'freeze' | 'pull' | 'block' | 'breach' | 'phase' | 'pry' | 'crack' | 'collapse' | 'intrude'
+type Cue = 'pick' | 'throw' | 'break' | 'hit' | 'blast' | 'win' | 'lose' | 'ready' | 'bounce' | 'heavy' | 'echo' | 'recover' | 'warning' | 'freeze' | 'pull' | 'block' | 'breach' | 'phase' | 'pry' | 'crack' | 'collapse' | 'intrude' | 'ballista' | 'oil' | 'fire_lance' | 'mortar'
 /** Map lane index (0=left, 1=center, 2=right) to subtle stereo pan [-0.65..0.65]. */
 export function lanePan(lane: number): number {
   return lane === 0 ? -.65 : lane === 2 ? .65 : 0
@@ -24,6 +24,10 @@ const cues: Record<Cue, Note[]> = {
   crack: [[rubble, .34, .62], [tap, .16, .75, .06]],
   collapse: [[place, .54, .42], [rubble, .48, .68, .03], [rubble, .34, .95, .09]],
   intrude: [[bell, .28, 1.55], [bell, .26, 1.85, .09], [bell, .24, 1.55, .18]],
+  ballista: [[tap, .36, 1.75], [place, .22, 1.35, .015]],
+  oil: [[rubble, .34, 1.25], [place, .24, .85, .04]],
+  fire_lance: [[rubble, .42, 1.45], [tap, .2, 1.1, .03]],
+  mortar: [[place, .55, .42], [rubble, .44, .65, .06], [rubble, .28, .9, .14]],
   throw: [[place, .25, 1.5], [tap, .12, .8, .035]],
   break: [[rubble, .44, .92]],
   hit: [[place, .47, .72], [tap, .19, 1.04, .017]],
@@ -44,6 +48,7 @@ export class Sound {
   private blastBus?: DynamicsCompressorNode
   private lastBlast = -Infinity
   private lastHit = -Infinity
+  private lastCue = new Map<Cue, number>()
   private hitStreak = 0
   private muted = false
   private buffers = new Map<string, Promise<AudioBuffer | null>>()
@@ -132,16 +137,115 @@ export class Sound {
       gain.gain.exponentialRampToValueAtTime(.001, t+.09)
       osc.connect(gain).connect(output)
       osc.start(t); osc.stop(t+.1)
+    } else if (name==='ballista') {
+      // Crisp bowstring twang + high bolt whistle sweep
+      const twang = ctx.createOscillator(), twangGain = ctx.createGain()
+      twang.type = 'triangle'
+      twang.frequency.setValueAtTime(280, t)
+      twang.frequency.exponentialRampToValueAtTime(115, t+.09)
+      twangGain.gain.setValueAtTime(.22, t)
+      twangGain.gain.exponentialRampToValueAtTime(.001, t+.11)
+      twang.connect(twangGain).connect(output)
+      twang.start(t); twang.stop(t+.12)
+
+      const whistle = ctx.createOscillator(), wGain = ctx.createGain()
+      whistle.type = 'sine'
+      whistle.frequency.setValueAtTime(1850, t+.01)
+      whistle.frequency.exponentialRampToValueAtTime(620, t+.16)
+      wGain.gain.setValueAtTime(.075, t+.01)
+      wGain.gain.exponentialRampToValueAtTime(.001, t+.17)
+      whistle.connect(wGain).connect(output)
+      whistle.start(t+.01); whistle.stop(t+.18)
+    } else if (name==='oil') {
+      // Boiling splash + bandpass sizzle flare
+      const splash = ctx.createOscillator(), sGain = ctx.createGain()
+      splash.type = 'sawtooth'
+      splash.frequency.setValueAtTime(240, t)
+      splash.frequency.exponentialRampToValueAtTime(75, t+.18)
+      sGain.gain.setValueAtTime(.14, t)
+      sGain.gain.exponentialRampToValueAtTime(.001, t+.2)
+      splash.connect(sGain).connect(output)
+      splash.start(t); splash.stop(t+.22)
+
+      if (typeof ctx.createBuffer === 'function' && typeof ctx.createBiquadFilter === 'function') {
+        const len = Math.floor(ctx.sampleRate * .28)
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate)
+        const data = buf.getChannelData(0)
+        for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len)
+        const noise = ctx.createBufferSource()
+        noise.buffer = buf
+        const bp = ctx.createBiquadFilter()
+        bp.type = 'bandpass'
+        bp.frequency.setValueAtTime(2600, t)
+        bp.Q.value = 1.4
+        const nGain = ctx.createGain()
+        nGain.gain.setValueAtTime(.001, t)
+        nGain.gain.linearRampToValueAtTime(.22, t+.012)
+        nGain.gain.exponentialRampToValueAtTime(.001, t+.27)
+        noise.connect(bp).connect(nGain).connect(output)
+        noise.start(t)
+      }
+    } else if (name==='fire_lance') {
+      // Bandpass flame roar
+      if (typeof ctx.createBuffer === 'function' && typeof ctx.createBiquadFilter === 'function') {
+        const len = Math.floor(ctx.sampleRate * .36)
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate)
+        const data = buf.getChannelData(0)
+        for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.sin((i / len) * Math.PI)
+        const noise = ctx.createBufferSource()
+        noise.buffer = buf
+        const bp = ctx.createBiquadFilter()
+        bp.type = 'bandpass'
+        bp.frequency.setValueAtTime(520, t)
+        bp.frequency.exponentialRampToValueAtTime(1450, t+.16)
+        bp.Q.value = .9
+        const nGain = ctx.createGain()
+        nGain.gain.setValueAtTime(.32, t)
+        nGain.gain.exponentialRampToValueAtTime(.001, t+.35)
+        noise.connect(bp).connect(nGain).connect(output)
+        noise.start(t)
+      }
+      const osc = ctx.createOscillator(), g = ctx.createGain()
+      osc.type = 'sawtooth'
+      osc.frequency.setValueAtTime(140, t)
+      osc.frequency.exponentialRampToValueAtTime(64, t+.25)
+      g.gain.setValueAtTime(.14, t)
+      g.gain.exponentialRampToValueAtTime(.001, t+.26)
+      osc.connect(g).connect(output)
+      osc.start(t); osc.stop(t+.27)
+    } else if (name==='mortar') {
+      // Heavy mortar thump + deep shell echo
+      const thump = ctx.createOscillator(), tGain = ctx.createGain()
+      thump.type = 'sine'
+      thump.frequency.setValueAtTime(132, t)
+      thump.frequency.exponentialRampToValueAtTime(30, t+.26)
+      tGain.gain.setValueAtTime(.36, t)
+      tGain.gain.exponentialRampToValueAtTime(.001, t+.28)
+      thump.connect(tGain).connect(output)
+      thump.start(t); thump.stop(t+.3)
+
+      const echo = ctx.createOscillator(), eGain = ctx.createGain()
+      echo.type = 'triangle'
+      echo.frequency.setValueAtTime(84, t+.14)
+      echo.frequency.exponentialRampToValueAtTime(34, t+.38)
+      eGain.gain.setValueAtTime(.18, t+.14)
+      eGain.gain.exponentialRampToValueAtTime(.001, t+.4)
+      echo.connect(eGain).connect(output)
+      echo.start(t+.14); echo.stop(t+.42)
     }
   }
 
   play(name:Cue, pan=0):void {
-    const ctx=this.ctx, base=(name==='blast'||name==='breach'||name==='phase'||name==='collapse') ? this.blastBus : this.master
+    const ctx=this.ctx, base=(name==='blast'||name==='breach'||name==='phase'||name==='collapse'||name==='ballista'||name==='oil'||name==='fire_lance'||name==='mortar') ? this.blastBus : this.master
     if (this.muted || !ctx || !base) return
     if (name==='blast') {
       // Simultaneous chain reactions share one attack, even during fast-forward.
       if (ctx.currentTime-this.lastBlast < .09) return
       this.lastBlast=ctx.currentTime
+    } else if (name==='ballista' || name==='oil') {
+      const prev = this.lastCue.get(name) ?? -Infinity
+      if (ctx.currentTime - prev < .06) return
+      this.lastCue.set(name, ctx.currentTime)
     }
     let output: AudioNode = base
     if (pan !== 0 && typeof ctx.createStereoPanner === 'function') {

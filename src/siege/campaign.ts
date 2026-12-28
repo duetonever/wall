@@ -27,7 +27,9 @@ export class Campaign {
   constructor(readonly seed=45,readonly daily=false,readonly structuralMode=false){
     if(daily){
       this.stage=3
-      this.checkpoint={wall:dailyWall(seed),gate:5,reserve:0,perks:[]}
+      this.checkpoint={wall:dailyWall(seed),gate:5,reserve:structuralMode?2:0,perks:[]}
+    }else if(structuralMode){
+      this.checkpoint={wall:this.blueprint,gate:5,reserve:2,perks:[]}
     }
     this.template=structuralMode?stageTemplates[Math.min(this.stage,3)]:'standard'
     this.battle=this.restore()
@@ -142,9 +144,10 @@ export class Campaign {
     checkWall(checkpoint.wall,first,locks,template)
     valid(int(checkpoint.reserve,200)&&int(checkpoint.gate,5)&&checkpoint.gate>0)
     valid(JSON.stringify(checkpoint.perks)===JSON.stringify(perks))
-    if(!stage)valid(JSON.stringify(checkpoint.wall)===JSON.stringify(expected)&&checkpoint.gate===5&&checkpoint.reserve===0)
+    if(!stage)valid(JSON.stringify(checkpoint.wall)===JSON.stringify(expected)&&checkpoint.gate===5&&checkpoint.reserve===(structuralMode?2:0))
     if(daily)valid(checkpoint.gate===5)
-    if(stage===3)valid(checkpoint.reserve===0)
+    if(stage===3)valid(structuralMode?int(checkpoint.reserve,200):checkpoint.reserve===0)
+    else if(structuralMode)valid(int(checkpoint.reserve,200))
     else valid(count(checkpoint.wall)+checkpoint.reserve<=72+stage*60)
     valid(int(data.edits??0,1000000))
     run.edits=data.edits??0
@@ -165,7 +168,7 @@ export class Campaign {
       valid(int(gate,checkpoint.gate)&&gate>0&&gate+stats.breaches===checkpoint.gate)
       valid(int(reserve,200)&&stats.kills<=(structuralMode?fpsStages[stage]:stages[stage]).length)
       valid(count(wall)+reserve+stats.throws+stats.lost+stats.combos
-        <=count(checkpoint.wall)+checkpoint.reserve+stats.recovered)
+        <=count(checkpoint.wall)+checkpoint.reserve+stats.recovered+(structuralMode?stats.kills*2:0))
       valid(stats.recovered===(perks.includes('salvage')?Math.floor(stats.kills/6):0))
       Object.assign(run.battle,{wall,gate,reserve,stats,result:'won'})
     }
@@ -241,7 +244,8 @@ export class Campaign {
   deploy(shop:Workshop){
     if(this.stage===2 && this.battle.result==='won'){
       this.history.push(this.battle.round)
-      this.checkpoint={wall:structuredClone(shop.wall),gate:this.battle.gate,reserve:0,perks:[...this.battle.perks]}
+      const reserve=this.structuralMode?Math.min(30,this.battle.reserve+4):0
+      this.checkpoint={wall:structuredClone(shop.wall),gate:this.battle.gate,reserve,perks:[...this.battle.perks]}
       this.stage=3
     }else if(this.stage===3){
       this.checkpoint.wall=structuredClone(shop.wall)
