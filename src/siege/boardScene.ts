@@ -11,6 +11,31 @@ import type {Block} from './wall'
 export const clamp=(t:number)=>Math.max(0,Math.min(1,t))
 const startZ=-7.34, finishZ=.84, ground=.076
 const camera=cameraForBoard()
+let activeW=viewW, activeH=viewH, isPortrait=false
+export function viewMetrics(){return {w:activeW,h:activeH,portrait:isPortrait}}
+let rear=0, front=1
+function syncCamera(){
+  activeW=isPortrait?20.2:viewW
+  activeH=isPortrait?15.8:viewH
+  camera.left=-activeW/2
+  camera.right=activeW/2
+  camera.top=activeH/2
+  camera.bottom=-activeH/2
+  const elevation=(isPortrait?47:40)*Math.PI/180
+  const aim=v(0,isPortrait?.12:.32,isPortrait?-.55:0)
+  camera.position.copy(aim).add(v(0,Math.tan(elevation),1).multiplyScalar(32))
+  camera.lookAt(aim)
+  camera.updateProjectionMatrix()
+  camera.updateMatrixWorld()
+  rear=project({lane:1,offset:0,progress:0}).y
+  front=project({lane:1,offset:0,progress:1}).y
+}
+export function setPortraitView(portrait:boolean){
+  if(portrait===isPortrait)return false
+  isPortrait=portrait
+  syncCamera()
+  return true
+}
 export function location(p:Position,height=0){
   return v(laneX(p.lane)+p.offset,ground+height,startZ+(finishZ-startZ)*p.progress)
 }
@@ -18,10 +43,13 @@ export function project(p:Position,height=1){
   const q=location(p,height).project(camera)
   return {x:(q.x+1)*.5,y:(1-q.y)*.5}
 }
-const rear=project({lane:1,offset:0,progress:0}).y
-const front=project({lane:1,offset:0,progress:1}).y
+export function projectPoint(pt:T.Vector3){
+  const q=pt.clone().project(camera)
+  return {x:(q.x+1)*.5,y:(1-q.y)*.5}
+}
+syncCamera()
 export function pointOnLane(x:number,y:number){
-  const aim=Math.min(2,Math.max(0,Math.round((x-.5)*viewW/span+1))) as Road
+  const aim=Math.min(2,Math.max(0,Math.round((x-.5)*activeW/span+1))) as Road
   return {aim,depth:clamp((y-rear)/(front-rear))}
 }
 export const xAt=(lane:Road,col:number,cols:number)=>laneX(lane)+brickW*((col+.5)/cols-.5)
@@ -52,6 +80,7 @@ export class Stage {
   private renderer:T.WebGLRenderer
   private background=new T.WebGLRenderTarget(1,1,{samples:2,colorSpace:T.SRGBColorSpace})
   private width=0
+  private ratio=0
   constructor(private canvas:HTMLCanvasElement){
     const context=canvas.getContext('webgl2',{antialias:true,alpha:true,powerPreference:'high-performance'})
     if(!context)throw Error('没有可用的 WebGL 2 上下文')
@@ -70,9 +99,10 @@ export class Stage {
     const cssWidth=this.canvas.clientWidth
     if(!cssWidth)return
     const width=Math.round(Math.min(1830,cssWidth*Math.min(window.devicePixelRatio||1,1.75)))
+    const ratio=activeH/activeW
     const renderer=this.renderer
-    if(width!==this.width){
-      const height=Math.round(width*viewH/viewW)
+    if(width!==this.width||Math.abs(ratio-this.ratio)>1e-4){
+      const height=Math.round(width*ratio)
       renderer.setSize(width,height,false)
       this.background.setSize(width,height)
       renderer.setRenderTarget(this.background)
@@ -81,6 +111,7 @@ export class Stage {
       renderer.shadowMap.enabled=false
       renderer.setRenderTarget(null)
       this.width=width
+      this.ratio=ratio
     }
     renderer.render(this.scene,camera)
   }

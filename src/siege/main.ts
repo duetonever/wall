@@ -1,43 +1,50 @@
 import './style.css'
 import {Sound} from '../audio/sound'
 import {roads,type Road} from '../core/types'
-import {CanvasBoard} from './canvasBoard'
-import {SiegeBoard,pointOnLane} from './board'
+import {FirstPersonBoard} from './fps/fpsBoard'
+import {FpsHud} from './fps/hud'
 import {today,dateLabel,interruption} from './daily'
 import {Campaign, type Reward} from './campaign'
 import {$,stageNames,icon,mini,intros,laneNames,prizes} from './art'
 import {count,end,size} from './wall'
 import {recipe,blockNames} from './recipe'
 import {hz,health,type Input} from './battle'
-import {Feedback,type Cursor} from './feedback'
-import {resumePanel,closePanel,endPanel,helpPanel,confirmPanel,credits,pausePanel} from './panels'
+import {resumePanel,closePanel,endPanel,helpPanel,confirmPanel,credits,pausePanel,dailyTeaserPanel} from './panels'
 import {records,type Comparison} from './records'
 import {exportCard,exportSummary} from './report'
 import {SaveSlot} from './storage'
 import {formations} from './workshop'
-import {firstBattleHint} from './coaching'
+import {threatHint} from './coaching'
 import {Bench} from './bench'
+import {WEAPON_SPECS,type FpsTool,type QualityPreset,type WeaponId} from './contracts'
 
 type Mode='loading'|'ready'|'playing'|'result'|'workshop'|'trial'
 const sound=new Sound()
-const marks=$<HTMLCanvasElement>('marks')
+const field=$<HTMLElement>('field')
 const panel=$<HTMLDialogElement>('modal')
 const attack=$<HTMLButtonElement>('attack')
-let board:SiegeBoard|CanvasBoard
-const feedback=new Feedback(marks)
+// The WebGL2 first-person board is the only renderer; there is no 2D fallback.
+let board:FirstPersonBoard
+const fpsHud=new FpsHud()
+const TOOL_KEYS:FpsTool[]=['prybar','ballista','oil','fire_lance','mortar']
+let activeTool:FpsTool='prybar'
 const narrow=matchMedia('(max-width:680px)')
+const portraitMedia=matchMedia('(max-width:680px) and (orientation:portrait)')
 const coarse=matchMedia('(pointer:coarse)')
 const reduced=matchMedia('(prefers-reduced-motion:reduce)')
 const desktopKeys=$('shortcuts').innerHTML
 const touchMode=()=>narrow.matches||coarse.matches
-let run=new Campaign(Math.floor(Math.random()*65536))
+let hitstopUntil=0
+let prevKills=0
+let readyFlashUntil=0
+// Structural mode is the only mode: full tactical structure in 3D first person.
+let run=new Campaign(Math.floor(Math.random()*65536),false,true)
 let bench:Bench|undefined
 let report=''
 let comparison:Comparison|undefined
 let battle=run.battle
 let mode:Mode='loading'
-let cursor:Cursor|undefined
-let pointer=-1,held=false,press=false
+let held=false,press=false
 let queuedAim:Input|undefined
 let lastAim:Input={aim:1,depth:1}
 let slot=new SaveSlot()
@@ -50,7 +57,8 @@ function switchRun(day?:number){
   slot=new SaveSlot(undefined,day)
   pending=slot.read()
   warning()
-  run=day===undefined?new Campaign(Math.floor(Math.random()*65536)):new Campaign(day,true)
+  // Campaign and daily challenge both run the tactical structure in 3D first person.
+  run=day===undefined?new Campaign(Math.floor(Math.random()*65536),false,true):new Campaign(day,true,true)
   const hash=run.daily?'#daily-'+run.seed:'#campaign'
   if(location.hash!==hash){
     try{history.replaceState(null,'',hash)}catch{/* file URLs may restrict history */}
@@ -61,6 +69,7 @@ function switchRun(day?:number){
 }
 $('modeLink').onclick=()=>switchRun(run.daily?undefined:today())
 $('todayLink').onclick=()=>switchRun(today())
+$('dailyTeaser').onclick=()=>dailyTeaserPanel(run.stage)
 let midnight:number|undefined
 function updateDayLink(){
   clearTimeout(midnight)
@@ -106,7 +115,8 @@ let finishFrameTime=0
 const heard=new WeakSet<object>()
 const warned=new WeakSet<object>()
 let lastAuto=0
-const esc=()=>{held=press=false;queuedAim=undefined;pointer=-1;cursor=undefined}
+let wasLocked=false
+const esc=()=>{held=press=false;queuedAim=undefined}
 const live=()=>mode==='playing'||mode==='trial'
 const now=()=>performance.now()
 
@@ -120,8 +130,8 @@ function html(id:string,content:string){
   el.dataset.content=content
   el.innerHTML=content
 }
-// Static boards do not need a perpetual animation loop. Always coalesce
-// invalidations so that mode changes inside a tick cannot start a second loop.
+// The 3D board animates continuously (camera, physics, VFX); coalesce draws so
+// mode changes inside a tick cannot start a second loop.
 let scheduled=false
 function requestDraw(){
   if(scheduled)return
@@ -132,12 +142,19 @@ function invalidate(){
   lastDraw=0
   requestDraw()
 }
-window.addEventListener('resize',invalidate)
+function syncViewport(){
+  const portrait=portraitMedia.matches||(narrow.matches&&window.innerHeight>window.innerWidth*1.12)
+  document.body.classList.toggle('portrait',portrait)
+  board?.resize()
+}
+window.addEventListener('resize',()=>{syncViewport();invalidate()})
+portraitMedia.addEventListener('change',syncViewport)
 reduced.addEventListener('change',invalidate)
 function updateControls(){
+  syncViewport()
   invalidate()
   $('shortcuts').innerHTML=touchMode()
-    ?`<div>${icon('aim')}准星在指尖上方，拖动连投，点「抽底」发射组合</div><div>${icon('bricks')}点城门路名切换取砖来源，再点取消</div>`
+    ?`<div>${icon('aim')}准星所指即撬砖目标，点画面锁定视角并连投</div><div>${icon('bricks')}点城门路名可锁定取砖路，再点取消</div>`
     :desktopKeys
   previousHUD=''
 }
@@ -156,10 +173,13 @@ function setMode(next:Mode){
   alertUntil=0
   $('volley').textContent=''
   if(panel.open)closePanel()
+  if(board&&mode!=='playing'&&mode!=='trial')board.controls.unlock()
   const stage=mode==='workshop'||mode==='trial'?3:run.stage
   updateDayLink()
   $('modeLink').hidden=!unlocked||!['ready','workshop'].includes(mode)
   $('modeLink').textContent=run.daily?'返回四场战役':'每日挑战 · 霜冠王'
+  $('dailyTeaser').hidden=unlocked||run.daily||mode!=='ready'
+  $('dailyTeaser').textContent='🔒 每日挑战 · 霜冠王（四战通关解锁 · 96 砖寒冰/磁石）'
   $('steps').innerHTML=run.daily?'<div class="step current">每日挑战 · '+dateLabel(run.seed)+' UTC</div>':stageNames.map((v,i)=>`<div class="step ${i===stage?'current':i<stage?'done':''}"><i>${i<stage?icon('check'):i===2?icon('crown'):i+1}</i>${v}</div>`).join('')
   $('pause').hidden=mode==='workshop'||mode==='trial'
   $('lanes').hidden=mode==='trial'
@@ -172,7 +192,11 @@ function ready(){
   battle=run.battle
   setMode('ready')
   hadBoss=false
+  hitstopUntil=0
+  prevKills=0
   lastAim={aim:1,depth:1}
+  selectTool('prybar',true)
+  if(board)board.controls.lookAtLane(1)
   pendingFirst=run.stage===3?run.first:undefined
   battle.locked=pendingFirst
   battle.tick({aim:1})
@@ -186,7 +210,7 @@ function start(){
   sound.unlock()
   sound.play('pick')
   if(run.daily)notify('第 6 秒霜冠王入场，控制可打断召唤',2200)
-  else if(run.stage===3)notify('重砖、火药或组合炮可直接破盾',2200)
+  else notify('左键撬砖开缺口 · 右键/F 缺口重武 · Shift 战术慢放',2400)
   refresh()
 }
 function openBench(){
@@ -219,6 +243,8 @@ function trial(){
   }
   report=formations[formation]+' · '+laneNames[aim]+' · 对比入坊时'+laneNames[shop.originalFirst]+'首发<br>伤害 '+current.damage+'（'+delta('damage')+'） 击破 '+current.kills+'（'+delta('kills')+'） 控制 '+current.stun+' 秒（'+delta('stun')+'）'
   setMode('trial')
+  // Trial replays stay in the full 3D first-person theatre.
+  if(board)board.controls.lookAtLane(aim)
   scrollTo(0,0)
   sound.play('break')
   refresh()
@@ -230,7 +256,6 @@ function lock(lane?:Road){
   if(lane!==undefined && !size(b.wall[lane])){notify('这一路已没有砖');return}
   pendingFirst=undefined
   b.locked=lane===b.locked?undefined:lane
-  invalidate()
   sound.play('pick')
   notify(b.locked===undefined?'自动选择砖最多的一路':'从'+laneNames[b.locked]+'取砖 · 再按一次解除')
   refresh()
@@ -256,22 +281,37 @@ function refresh(){
       life.textContent=hp
     }
   }
-  const key=[b.frame>>2,!!b.lastCombo,b.locked,ammo,b.reserve,s.throws,s.combos,s.kills,s.lost,b.gate,b.enemies.length,mode].join('/')
+  const key=[b.frame>>2,!!b.lastCombo,b.locked,ammo,b.reserve,s.throws,s.combos,s.kills,b.crashed,s.lost,b.gate,b.enemies.length,mode,now()<readyFlashUntil].join('/')
   if(previousHUD===key)return
   previousHUD=key
   if(mode==='playing'&&now()>=alertUntil){
-    const hint=run.stage===0?firstBattleHint(b,touchMode(),lastAim.aim,held):''
+    const intruder=b.enemies.find(e=>e.phase==='inside')
+    const hint=intruder?laneNames[intruder.lane]+'快兵突入马道！转身左键清剿！':threatHint(b)
     if($('alert').textContent!==hint)$('alert').textContent=hint
+  }else if(mode==='ready'&&now()>=alertUntil&&!$('alert').textContent){
+    $('alert').textContent=run.stage===0?'点击画面进入第一人称马道 · 左键撬砖 / 右键重武':'查看新城墙，准备好后点「开战」'
   }
   html('hp',Array.from({length:5},(_,i)=>i<b.gate?icon('shield'):'<svg class="down"><use href="#shield"/></svg>').join(''))
   $('hp').setAttribute('aria-label','耐久 '+b.gate+' / 5')
   $('count').textContent=String(preview&&bench?count(bench.shop.wall):ammo)
   $('reserve').textContent=b.reserve?'备用 +'+b.reserve:''
   $('kills').textContent=String(s.kills)
+  if(s.kills>prevKills){
+    prevKills=s.kills
+    if(!reduced.matches){
+      const el=$('kills')
+      el.classList.remove('pop')
+      void el.offsetWidth
+      el.classList.add('pop')
+    }
+  }
+  const crashEl=$('crashed')
+  crashEl.hidden=!b.crashed||preview
+  if(b.crashed)crashEl.textContent='漏 '+b.crashed
   const total=b.schedule.length
   const progress=Math.floor(100*b.arrived/total)
   $('status').textContent=preview?'无损试射':mode==='ready'?'准备迎战':mode==='result'?(b.result==='won'?'战斗胜利':'城门失守'):'入场 '+progress+'%'
-  $('remaining').textContent='剩余 '+b.remaining+' / '+total
+  $('remaining').textContent='余敌 '+b.remaining+' / '+total
   $('percent').style.width=progress+'%'
   $('resolved').style.width=100*(total-b.remaining)/total+'%'
   for(const lane of roads){
@@ -305,19 +345,19 @@ function refresh(){
   }
   const label=run.daily?'每日挑战':run.stage===2?'首领战':'第 '+(run.stage+1)+' 战'
   let caption=run.daily?'冰冻或震晕可打断召唤，磁石聚敌后引爆。':intros[run.stage]
-  if(touchMode()&&run.stage===0)caption='在敌人下方按住连投，点抽底打出组合炮。'
+  if(touchMode()&&run.stage===0)caption='准星对准砖缝按住连投，右键或 F 发射缺口重武。'
   if(mode==='ready'&&b.locked!==undefined&&pendingFirst===undefined)
     caption='锁定'+laneNames[b.locked]+'取砖，仍可瞄准三路。再点路名解除。'
   if(mode==='playing'){
     const feeding=b.source(),feed=b.wall[feeding]
     const next=feed[end(feed,false)]?.at(-1)
-    let extra=perkInfo||(b.locked!==undefined?'再点路名解除':b.cooldown?'扫射两翼':touchMode()?'点抽底发射组合':'右键或空格抽底')
+    let extra=perkInfo||(b.locked!==undefined?'再点路名解除':b.cooldown?'撬塌墙体或重武':touchMode()?'点画面锁定准星':'右键/F 缺口重武 · 空格齐射')
     const summon=king?.summoner?b.nextSummon:undefined
     if(summon&&stack&&!b.cooldown&&summon.time-b.seconds<=2.5){
       const window=interruption(stack,b.frame,summon.time)
-      if(window==='now')extra='现在抽底直击霜冠王可打断'
-      else if(window==='early')extra='瞄准霜冠王，稍等再抽底'
-      else if(window==='none')extra='需寒冰或上层重砖打断'
+      if(window==='now')extra='现在对准霜冠王连投可打断'
+      else if(window==='early')extra='瞄准霜冠王，稍等再投'
+      else if(window==='none')extra='需寒冰或重砖打断'
     }
     caption=ammo?((b.locked!==undefined?'锁定':'自动')+' · '+laneNames[feeding]+'连投'+(next?'「'+blockNames[next]+'」':'')+' · '+extra):'注意城门，优先击破攻城锤！'
   }
@@ -328,78 +368,141 @@ function refresh(){
   html('mission',`<div class="headline"><span class="seal ${run.stage===2?'red':''}">${label}</span><strong>${run.daily?'霜冠王':stageNames[run.stage]}</strong>${opening}</div><p>${caption}</p>`)
   const waiting=mode==='playing'&&b.cooldown>0
   attack.classList.toggle('waiting',waiting)
+  attack.classList.toggle('readyPop',mode==='playing'&&!waiting&&now()<readyFlashUntil)
   attack.style.setProperty('--cool',(1-b.cooldown/4)*100+'%')
   attack.disabled=mode==='result'||mode==='playing'&&!ammo
-  html('attack',mode==='ready'?(run.stage===0?'开始迎战':'开战')+' '+icon('advance'):waiting?'冷却 '+b.cooldown.toFixed(1)+' 秒':icon('spark')+' 抽底')
-}
-function aimAt(e:PointerEvent|MouseEvent){
-  const rect=marks.getBoundingClientRect()
-  const x=Math.min(1,Math.max(0,(e.clientX-rect.left)/rect.width))
-  const fingerY=(e.clientY-rect.top)/rect.height
-  const touch='pointerType' in e&&e.pointerType==='touch'
-  const y=Math.min(1,Math.max(0,fingerY-(touch?40/rect.height:0)))
-  const {aim,depth}=pointOnLane(x,y)
-  const offset=(x-.5)*26-(aim-1)*6.3
-  lastAim={aim,depth,offset}
-  cursor={...lastAim,x,y,fingerY:touch?fingerY:undefined}
+  html('attack',mode==='ready'?(run.stage===0?'开始迎战':'开战')+' '+icon('advance'):waiting?'冷却 '+b.cooldown.toFixed(1)+' 秒':icon('spark')+' 抽底齐射')
 }
 function charge(){
   if(mode!=='playing')return
+  lastAim={aim:board.lastPick.aimLane,depth:board.lastPick.aimDepth}
   if(battle.cooldown>0){battle.controls.coolingCombo++;notify('抽底冷却中',530);return}
   if(!battle.target(lastAim.aim)){
     const nearest=battle.enemies.slice().sort((a,b)=>b.progress-a.progress)[0]
-    if(!cursor && nearest)lastAim={aim:nearest.lane,depth:nearest.progress}
+    if(nearest)lastAim={aim:nearest.lane,depth:nearest.progress}
     else {battle.controls.emptyCombo++;notify('瞄准有敌人的路',720);return}
   }
   queuedAim=lastAim
 }
-marks.oncontextmenu=e=>e.preventDefault()
-marks.onpointerdown=e=>{
-  if(e.button!==0&&e.button!==2)return
-  if(mode==='ready')start()
-  if(mode!=='playing'||pointer!==-1&&pointer!==e.pointerId)return
-  sound.unlock()
-  aimAt(e)
-  if(e.button===0){
-    pointer=e.pointerId
-    marks.setPointerCapture(pointer)
-    held=press=true
-  }else charge()
+
+// ---- First-person tool belt & gap heavy weapons -------------------------------
+function selectTool(tool:FpsTool,silent=false){
+  if(!TOOL_KEYS.includes(tool))return
+  activeTool=tool
+  board?.setTool(tool)
+  if(!silent)sound.play('pick')
 }
-marks.onpointermove=e=>{
-  if(mode!=='playing'||pointer!==-1&&e.pointerId!==pointer)return
-  aimAt(e)
-  // Pointer events report a chorded second button as a move, not another down.
-  if(e.pointerType==='mouse'&&e.button===2&&(e.buttons&2))charge()
-  if(e.pointerType==='mouse'&&e.button===0){
-    held=!!(e.buttons&1)
-    if(held)press=true
+/** Fire one gap weapon on a lane, explaining every failure (lock, cooldown, reserve). */
+function fireWeapon(id:WeaponId,lane:Road=board?.lastPick.aimLane??lastAim.aim){
+  if(mode!=='playing')return false
+  const b=battle,spec=WEAPON_SPECS[id]
+  const status=b.getGapWeapons(lane).find(w=>w.weapon===id)
+  if(!status?.unlocked){notify(spec.shortName+'未解锁 · 需'+spec.requirement,1500);return false}
+  if(b.frame<b.weaponReady[id]){notify(spec.shortName+'冷却 '+((b.weaponReady[id]-b.frame)/hz).toFixed(1)+'s',900);return false}
+  if(b.reserve<spec.reserveCost){notify('储备砖不足 · '+spec.shortName+'需 '+spec.reserveCost+' 砖',1100);return false}
+  if(!b.fireHeavyWeapon(lane,id))return false
+  board?.triggerToolAction('fire')
+  sound.play('blast')
+  notify(laneNames[lane]+' · '+spec.name+'发射！',1100)
+  return true
+}
+/**
+ * Right click / F / Space: fire the selected heavy weapon, or with the prybar
+ * selected auto-pick the first unlocked and ready gap weapon on the aimed lane.
+ * Falls back to the classic bottom-brick combo volley when no weapon is available.
+ */
+function gapWeapon(lane:Road=board?.lastPick.aimLane??lastAim.aim){
+  if(mode!=='playing')return false
+  if(activeTool!=='prybar')return fireWeapon(activeTool,lane)
+  const auto=battle.getGapWeapons(lane).find(w=>w.unlocked&&battle.frame>=battle.weaponReady[w.weapon]&&battle.reserve>=WEAPON_SPECS[w.weapon].reserveCost)
+  if(auto&&fireWeapon(auto.weapon,lane))return true
+  charge()
+  return false
+}
+/** R: fill the most urgent empty cell of a lane from the foundation row upwards. */
+function repairLane(lane:Road){
+  if(mode!=='playing')return false
+  const b=battle,section=b.structure[lane]
+  if(b.reserve<=0){notify('储备砖不足 · 击破回收或战后补给',1200);return false}
+  for(let row=0;row<section.rows;row++)for(let col=0;col<section.cols;col++){
+    if(section.cells[col]?.[row])continue
+    if(b.repairBrick({lane,col,row})){
+      board?.triggerToolAction('pry')
+      sound.play('pick')
+      notify('修补'+laneNames[lane]+'缺口 · 储备 -1',1100)
+      return true
+    }
   }
+  notify(laneNames[lane]+'墙体完整，无需修补',900)
+  return false
 }
-marks.onpointerup=e=>{
-  if(e.pointerId!==pointer&&pointer!==-1)return
-  pointer=-1
-  held=false
-  if(e.pointerType!=='mouse')cursor=undefined
+/** Left click: clear intruders, pry the aimed brick, fire the heavy tool or throw bricks. */
+function primary(pick=board.lastPick){
+  if(!live()||mode==='trial')return
+  const b=battle
+  const inside=pick.enemy?.phase==='inside'||
+    (pick.hitType!=='brick'&&pick.distance<=5.5&&b.enemies.some(e=>e.lane===pick.aimLane&&e.phase==='inside'&&e.hp>0))
+  if(inside&&b.clearInside(pick.aimLane)){
+    board.triggerToolAction('pry')
+    sound.play('heavy')
+    notify('已清剿突入马道的快兵！',1100)
+    return
+  }
+  if(activeTool!=='prybar'){fireWeapon(activeTool,pick.aimLane);return}
+  if(pick.hitType==='brick'&&pick.brick&&pick.withinReach){
+    const preview=pick.preview??b.getPreview(pick.brick)
+    if(b.pullBrick(pick.brick,pick.aimLane,'player')){
+      board.triggerToolAction('pry')
+      sound.play('break')
+      if(preview.clusters.length){
+        board.controls.addTrauma(.55)
+        notify('楔石已抽！半面墙即将倾倒！',1300)
+      }
+      return
+    }
+  }
+  // Empty crosshair: hold to keep throwing bricks down the aimed lane.
+  lastAim={aim:pick.aimLane,depth:pick.aimDepth}
+  held=press=true
+  board.triggerToolAction('throw')
 }
-marks.onpointerleave=()=>{if(!held)cursor=undefined}
-marks.onpointercancel=esc
-marks.onlostpointercapture=()=>{pointer=-1;held=false}
-$('lanes').innerHTML=roads.map(l=>`<button data-lane="${l}" style="--x:${50+(l-1)*6.3/26*100}%" title="锁定或解除取砖来源（${l+1}）"><small>${l+1}</small>${laneNames[l]}<span></span></button>`).join('')
+
+// ---- Pointer-lock input loop --------------------------------------------------
+field.addEventListener('contextmenu',e=>e.preventDefault())
+field.addEventListener('pointerdown',e=>{
+  if((e.button!==0&&e.button!==2)||panel.open||!live()&&mode!=='ready')return
+  if((e.target as HTMLElement).closest('#lanes'))return
+  e.preventDefault()
+  sound.unlock()
+  if(mode==='ready'){start();board.controls.lock();return}
+  if(!board.controls.isLocked){
+    // Locking is asynchronous; still answer this click instead of swallowing it.
+    board.controls.lock()
+    if(e.button===2){gapWeapon(board.lastPick.aimLane);return}
+    primary(board.lastPick)
+    return
+  }
+  if(e.button===2){gapWeapon(board.lastPick.aimLane);return}
+  primary(board.lastPick)
+})
+window.addEventListener('pointerup',e=>{if(e.button===0)held=false})
+window.addEventListener('pointercancel',()=>{held=false})
+$('lanes').innerHTML=roads.map(l=>`<button data-lane="${l}" style="--x:${50+(l-1)*6.3/26*100}%" title="锁定或解除取砖来源"><small>${l+1}</small>${laneNames[l]}<span></span></button>`).join('')
 $('lanes').onclick=e=>{
   const btn=(e.target as HTMLElement).closest<HTMLButtonElement>('button')
   if(btn)lock(Number(btn.dataset.lane) as Road)
 }
+fpsHud.bindHeavySlotClicks(selectTool)
 attack.onclick=()=>{
   if(mode==='ready')start()
   else if(mode==='trial')openBench()
-  else charge()
+  else gapWeapon()
 }
 $('mission').onclick=e=>{
   const el=e.target as HTMLElement
   if(mode==='trial'&&el.closest('[data-again]'))trial()
   if(mode==='playing'&&el.closest('[data-king]')){
-    const king=battle.enemies.find(e=>e.kind==='king')
+    const king=battle.enemies.find(en=>en.kind==='king')
     if(king&&!battle.cooldown)queuedAim={aim:king.lane,depth:king.progress,targetKing:true}
   }
   if(mode==='ready'&&run.stage===3&&el.closest('[data-opening]')){
@@ -414,11 +517,11 @@ function panelBack(){
   if(panel.classList.contains('confirm')){
     if(pending)resumePanel(pending.run,!!pending.shop,unlocked)
     else if(mode==='result')endPanel(run,comparison)
-    else pausePanel(run,board instanceof SiegeBoard)
+    else pausePanel(run)
     return
   }
   if(panel.classList.contains('summary')&&mode==='result'||panel.classList.contains('rewards'))return
-  if(fromPause&&panel.classList.contains('help')){pausePanel(run,board instanceof SiegeBoard);fromPause=false;return}
+  if(fromPause&&panel.classList.contains('help')){pausePanel(run);fromPause=false;return}
   closePanel()
   last=lastDraw=0
   requestDraw()
@@ -426,8 +529,9 @@ function panelBack(){
 function pause(){
   if(['loading','result','workshop','trial'].includes(mode)||panel.open)return
   esc()
+  board?.controls.unlock()
   fromPause=false
-  pausePanel(run,board instanceof SiegeBoard)
+  pausePanel(run)
 }
 panel.oncancel=e=>{e.preventDefault();panelBack()}
 panel.onclick=e=>{
@@ -440,20 +544,19 @@ panel.onclick=e=>{
     save()
     ready()
     sound.play('win')
-    notify('已选择 · '+prizes[reward].name,2300)
+    notify('已装备「'+prizes[reward].name+'」 · 查看新墙后点「开战」',2800)
     return
   }
-  switch(button.dataset.do){
+  const cmd=button.dataset.do??''
+  // Pause dialog buttons carry "quality:high|medium|low"; a plain switch case cannot match them.
+  if(cmd.startsWith('quality:')){setQuality(cmd.slice(8) as QualityPreset);return}
+  switch(cmd){
     case 'daily':switchRun(today());break
     case 'campaign':switchRun();break
-    case 'lite':
-      activateLight()
-      pausePanel(run,false)
-      break
     case 'card':exportCard(run);break
     case 'export':exportSummary(run,panel.querySelector<HTMLSelectElement>('[name=topic]')?.value);break
     case 'back':panelBack();break
-    case 'menu':pausePanel(run,board instanceof SiegeBoard);break
+    case 'menu':pausePanel(run);break
     case 'help':fromPause=fromPause||panel.classList.contains('summary');helpPanel();break
     case 'notices':credits();break
     case 'confirm':confirmPanel(run.daily);break
@@ -472,7 +575,7 @@ panel.onclick=e=>{
       pending=undefined
       break
     case 'new':
-      run=run.daily?new Campaign(run.seed,true):new Campaign((pending?.run.seed??run.seed)+1)
+      run=run.daily?new Campaign(run.seed,true,true):new Campaign((pending?.run.seed??run.seed)+1,false,true)
       pending=undefined
       bench=undefined
       if(run.daily)openBench()
@@ -481,6 +584,18 @@ panel.onclick=e=>{
   }
 }
 $('pause').onclick=pause
+// Quality is shared by the header select, the pause dialog buttons and the 3D renderer.
+let quality:QualityPreset=(localStorage.getItem('wall.siege.quality.v1') as QualityPreset|null)??'high'
+if(!['high','medium','low'].includes(quality))quality='high'
+function setQuality(q:QualityPreset){
+  quality=q
+  try{localStorage.setItem('wall.siege.quality.v1',q)}catch{/* Optional. */}
+  $<HTMLSelectElement>('quality').value=q
+  panel.querySelectorAll<HTMLElement>('[data-do^="quality:"]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.do==='quality:'+q)))
+  board?.setQuality(q)
+}
+$<HTMLSelectElement>('quality').value=quality
+$<HTMLSelectElement>('quality').onchange=e=>setQuality((e.target as HTMLSelectElement).value as QualityPreset)
 $('guide').onclick=()=>{esc();fromPause=false;helpPanel()}
 $('sound').onclick=()=>{
   sound.enabled=!sound.enabled
@@ -490,7 +605,7 @@ $('sound').onclick=()=>{
   $('sound').innerHTML=icon(sound.enabled?'soundOn':'soundOff')
 }
 window.addEventListener('keydown',e=>{
-  if(e.target instanceof HTMLInputElement)return
+  if(e.target instanceof HTMLInputElement||e.target instanceof HTMLSelectElement)return
   if(mode==='workshop'&&!panel.open&&(e.ctrlKey||e.metaKey)&&e.code==='KeyZ'){
     e.preventDefault()
     bench?.undo()
@@ -498,19 +613,26 @@ window.addEventListener('keydown',e=>{
   }
   if(panel.open||e.ctrlKey||e.metaKey||e.altKey||mode==='loading')return
   if(e.code==='Escape'||e.code==='KeyP'){
+    // Esc releases pointer lock natively (never delivered while locked); an explicit pause also unlocks.
+    if(board)board.controls.unlock()
     if(mode==='trial')openBench()
     else pause()
     return
   }
-  if(mode==='workshop'||mode==='trial')return
+  if(mode==='workshop'||mode==='trial'||mode==='result')return
   if(e.code==='Space'){
     e.preventDefault()
-    if(!e.repeat)mode==='ready'?start():charge()
+    if(!e.repeat)mode==='ready'?start():gapWeapon()
+    return
   }
+  if(e.repeat)return
+  if(e.code==='KeyF')gapWeapon()
+  if(e.code==='KeyR')repairLane(board.lastPick.aimLane)
   if(e.code==='KeyQ')lock()
-  if(['Digit1','Digit2','Digit3'].includes(e.code)&&!e.repeat)lock((Number(e.code.at(-1))-1) as Road)
+  const tool=TOOL_KEYS[Number(e.code.at(-1))-1]
+  if(e.code.startsWith('Digit')&&tool)selectTool(tool)
 })
-window.addEventListener('blur',()=>{if(mode==='playing')pause();else esc()})
+window.addEventListener('blur',()=>{held=false;if(mode==='playing')pause();else esc()})
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden&&mode==='playing')pause()
   if(!document.hidden){updateDayLink();invalidate()}
@@ -529,7 +651,7 @@ function tick(){
   const cooling=b.cooldown>0
   // Pointer moves between the tap and the next physics tick must not
   // redirect a volley. A prior projectile can still clear its lane first.
-  b.tick({...(queuedAim??lastAim),fire:held||press,combo:!!queuedAim})
+  b.tick({...(queuedAim??lastAim),fire:held||press,combo:!!queuedAim,slowMo:board.controls.slowMoActive})
   if(queuedAim&&b.stats.combos===beforeCombo&&count(b.wall)){
     b.controls.emptyCombo++
     notify('目标已清空，未消耗砖块',850)
@@ -538,7 +660,7 @@ function tick(){
   queuedAim=undefined
   if(b.prevented>prevented)notify('打断召唤！少来 '+(b.prevented-prevented)+' 名快兵',1700)
   if(b.called>called)notify('援军已到 · '+(b.called-called)+' 名快兵',1150)
-  if(cooling&&!b.cooldown)sound.play('ready')
+  if(cooling&&!b.cooldown){sound.play('ready');readyFlashUntil=now()+650}
   if(b.stats.echoes>echoes)sound.play('echo')
   if(b.stats.recovered>recovered)sound.play('recover')
   for(const enemy of b.enemies){
@@ -553,6 +675,7 @@ function tick(){
   if(b.lastCombo && b.lastCombo!==prior){
     const {name,kills,damage}=b.lastCombo
     $('volley').textContent=name+(damage?' · 击破 '+kills+' · '+damage+' 伤害':' · 目标已清空')
+    if(kills>=3)notify(name+' ×'+kills+' 击破！',1500)
   }
   if(b.stats.combos!==beforeCombo){
     sound.play('break')
@@ -573,6 +696,7 @@ function tick(){
       try{localStorage.setItem(unlockKey,'1')}catch{/* memory only */}
     }
     if(b.result==='won'&&run.stage<3)save()
+    held=press=false
     setMode('result')
     resultTime=now()
     sound.play(b.result==='won'?'win':'lose')
@@ -585,85 +709,190 @@ function draw(t:number){
   if(alertUntil&&t>=alertUntil){alertUntil=0;$('alert').textContent='';previousHUD=''}
   const delta=Math.min(.2,Math.max(0,last?(t-last)/1000:0))
   last=t
-  if(live()){
-    accumulator+=delta*hz
+  // Shift tactical slow motion scales the fixed-step accumulator, keeping the
+  // simulation deterministic (same ticks, just slower wall-clock).
+  const slow=live()&&board.controls.slowMoActive
+  if(live()&&t>=hitstopUntil){
+    accumulator+=delta*hz*(slow?.3:1)
     while(accumulator>=1&&live()){
       accumulator--
       tick()
     }
   }
   if(mode==='result'&&t-resultTime>=660){endPanel(run,comparison);return}
-  const still=mode==='ready'&&(board instanceof CanvasBoard||reduced.matches)
-  const settled=mode==='trial'&&(battle.frame>=108||finishFrameTime&&t-finishFrameTime>900)
-  if(!still&&!settled)requestDraw()
-  if(!live()&&lastDraw&&t-lastDraw<50)return
+  requestDraw()
   const b=battle
   // Let the final hit finish animating without adding time to the score.
   if(b.result!=='playing'&&!finishFrameTime)finishFrameTime=t
   const visualFrame=b.frame+(finishFrameTime?Math.floor((t-finishFrameTime)*hz/1000):0)
-  let shake=0
   for(const effect of b.effects){
     if(effect.frame>visualFrame||heard.has(effect))continue
     heard.add(effect)
     if(effect.kind==='jump'||effect.kind==='push')sound.play('bounce')
+    if(effect.kind==='freeze')sound.play('freeze')
+    if(effect.kind==='pull')sound.play('pull')
+    if(effect.kind==='block')sound.play('block')
+    if(effect.kind==='phase'){
+      board.controls.addTrauma(.75)
+      sound.play('phase')
+      notify('铁冠王护甲碎裂！趁震晕集火输出！',2000)
+      if(!reduced.matches&&mode==='playing')hitstopUntil=Math.max(hitstopUntil,t+42)
+    }
     if(effect.kind==='pierce'&&t-lastAuto>65){sound.play('heavy');lastAuto=t}
-    if(effect.kind==='crash'||effect.kind==='breach'){shake=3;sound.play('break')}
-    if(effect.kind==='blast'){shake=2;sound.play('blast')}
+    if(effect.kind==='crash'){board.controls.addTrauma(.48);sound.play('break')}
+    if(effect.kind==='breach'){board.controls.addTrauma(.92);sound.play('breach')}
+    if(effect.kind==='blast'){
+      board.controls.addTrauma(.62)
+      sound.play('blast')
+      if(!reduced.matches&&mode==='playing')hitstopUntil=Math.max(hitstopUntil,t+30)
+    }
     if(effect.kind==='hit'&&t-lastAuto>68){lastAuto=t;sound.play('hit')}
+    // Tactical structure effects: cracking masonry warns, collapses and heavy weapons thunder.
+    if(effect.kind==='crack'){board.controls.addTrauma(.2);sound.play('warning')}
+    if(effect.kind==='collapse'){board.controls.addTrauma(.8);sound.play('blast')}
+    if(effect.kind==='ballista'||effect.kind==='mortar'){board.controls.addTrauma(.35);sound.play('heavy')}
+    if(effect.kind==='oil'||effect.kind==='flame')sound.play('blast')
+    if(effect.kind==='intrude'){board.controls.addTrauma(.5);sound.play('warning');notify('警报！快兵从缺口突入马道！',1600)}
+    if(effect.kind==='repair')sound.play('pick')
   }
-  if(shake&&!reduced.matches)$('field').animate([
-    {transform:'translateY('+shake+'px)'},{transform:'translateY(-1px)'},{transform:'none'}
-  ],{duration:100})
   refresh()
   const elapsed=lastDraw?Math.min(.16,(t-lastDraw)/1000):0
   lastDraw=t
-  board.render(b,elapsed,cursor?.aim,mode==='ready',visualFrame)
-  feedback.draw(b,cursor,visualFrame)
+  const pick=board.lastPick
+  if(mode==='playing')lastAim={aim:pick.aimLane,depth:pick.aimDepth}
+  board.render(b,elapsed,{
+    aim:pick.aimLane,
+    ready:mode==='ready',
+    visualFrame,
+    tacticalMode:board.controls.tacticalMode,
+    hoveredBrick:pick.brick,
+    hoveredPreview:pick.preview,
+    activeTool,
+    slowMoActive:board.controls.slowMoActive,
+    quality
+  })
+  fpsHud.update(b,board.lastPick,{
+    activeTool,
+    locked:board.controls.isLocked,
+    tacticalMode:board.controls.tacticalMode,
+    slowMoEnergy:board.controls.slowMoEnergy,
+    slowMoActive:board.controls.slowMoActive,
+    mode,
+    aimLane:board.lastPick.aimLane
+  })
+  // Losing pointer lock (Esc) only shows the lock prompt; pausing stays explicit.
+  if(board.controls.isLocked!==wasLocked){
+    wasLocked=board.controls.isLocked
+    document.body.classList.toggle('locked',wasLocked)
+  }
 }
-function activateLight(){
-  // A WebGL canvas cannot be rebound to 2D. Keep the overlay (and thus input
-  // bindings) and the existing Battle while replacing only the world layer.
-  const canvas=$<HTMLCanvasElement>('world')
-  const replacement=canvas.cloneNode(false) as HTMLCanvasElement
-  canvas.replaceWith(replacement)
-  const old=board
-  board=new CanvasBoard(replacement)
-  board.render(battle,0,cursor?.aim)
-  if(old instanceof SiegeBoard)old.dispose()
-  last=lastDraw=accumulator=0
-  requestDraw()
+
+// ---- Read-only automation hooks (Playwright WebGL2 tests) ---------------------
+interface Wall3dDebug{
+  getState():{
+    mode:Mode;frame:number;stage:number;kills:number;bricks:number;gate:number;reserve:number
+    activeTool:FpsTool;aimLane:Road;locked:boolean;tacticalMode:boolean;slowMoActive:boolean;slowMoEnergy:number
+    tacticalStats:Record<string,number>;cooldown:number;weaponReady:Record<WeaponId,number>
+    lastPickSummary:Record<string,unknown>
+    weaponStatuses:{weapon:WeaponId;unlocked:boolean;requirement:string;reserveCost:number;cooldownRemaining:number}[]
+  }
+  setYawPitch(yaw:number,pitch:number):void
+  lookAtLane(lane:Road):void
+  setTactical(on:boolean):void
+  setTool(tool:FpsTool):void
+  pullHovered():boolean
+  fireWeapon(id:WeaponId):boolean
+  startGame():void
+  openWorkshop():void
 }
+declare global{interface Window{__wall3d?:Wall3dDebug}}
+function installDebugHooks(){
+  window.__wall3d={
+    getState(){
+      const pick=board.lastPick
+      const lane=pick.aimLane
+      return {
+        mode,
+        frame:battle.frame,
+        stage:run.stage,
+        kills:battle.stats.kills,
+        bricks:count(battle.wall),
+        gate:battle.gate,
+        reserve:battle.reserve,
+        activeTool,
+        aimLane:lane,
+        locked:board.controls.isLocked,
+        tacticalMode:board.controls.tacticalMode,
+        slowMoActive:board.controls.slowMoActive,
+        slowMoEnergy:Number(board.controls.slowMoEnergy.toFixed(3)),
+        tacticalStats:{...battle.tacticalStats},
+        cooldown:battle.cooldown,
+        weaponReady:{...battle.weaponReady},
+        lastPickSummary:{
+          hitType:pick.hitType,
+          aimLane:pick.aimLane,
+          aimDepth:Number(pick.aimDepth.toFixed(3)),
+          distance:Number.isFinite(pick.distance)?Number(pick.distance.toFixed(2)):null,
+          withinReach:pick.withinReach,
+          brick:pick.brick?{...pick.brick}:null,
+          stressLevel:pick.preview?.stressLevel??null,
+          outwardCount:pick.preview?.outwardCount??0,
+          estimatedDamage:pick.preview?.estimatedDamage??0,
+          enemyKind:pick.enemy?.kind??null,
+          enemyPhase:pick.enemy?.phase??null
+        },
+        weaponStatuses:battle.getGapWeapons(lane).map(w=>({
+          weapon:w.weapon,
+          unlocked:w.unlocked,
+          requirement:w.requirement,
+          reserveCost:w.reserveCost,
+          cooldownRemaining:Math.max(0,battle.weaponReady[w.weapon]-battle.frame)
+        }))
+      }
+    },
+    setYawPitch(yaw,pitch){board.controls.setYawPitch(yaw,pitch)},
+    lookAtLane(lane){board.controls.lookAtLane(lane)},
+    setTactical(on){board.controls.setTacticalMode(on)},
+    setTool(tool){selectTool(tool,true)},
+    pullHovered(){primary(board.lastPick);return true},
+    fireWeapon(id){return fireWeapon(id)},
+    startGame(){start()},
+    openWorkshop(){
+      if(!run.daily&&run.stage<2){
+        bench=undefined
+        run=new Campaign(today(),true,true)
+      }
+      openBench()
+    }
+  }
+}
+
 async function init(){
   sound.prepare()
   const canvas=$<HTMLCanvasElement>('world')
-  const lite=new URLSearchParams(location.search).get('mode')==='2d'
-  try{
-    if(lite||!window.WebGL2RenderingContext||!window.DecompressionStream||
-      !canvas.getContext('webgl2',{antialias:true,alpha:true,powerPreference:'high-performance'})){
-      board=new CanvasBoard(canvas)
-    }else{
-      board=new SiegeBoard(canvas)
-      await board.init()
-      const fallback=()=>{
-        if(!canvas.isConnected)return
-        if(mode==='playing')pause()
-        activateLight()
-        if(panel.classList.contains('summary')&&panel.open&&mode==='playing')pausePanel(run,false)
-        $('viewNote').hidden=false
-      }
-      canvas.addEventListener('webglcontextlost',fallback,{once:true})
-      if(canvas.getContext('webgl2')?.isContextLost())fallback()
-    }
-  }catch(error){
-    activateLight()
-    console.warn('3D 加载失败，切换轻量沙盘',error)
+  if(!window.WebGL2RenderingContext||!canvas.getContext('webgl2',{antialias:true,alpha:true,powerPreference:'high-performance'})){
+    throw Error('当前浏览器不支持 WebGL2，无法进入 3D 城墙守防。请改用最新版 Chrome / Edge / Firefox。')
   }
+  board=new FirstPersonBoard(canvas)
+  await board.init()
+  board.setQuality(quality)
+  board.setTool(activeTool)
+  canvas.addEventListener('webglcontextlost',e=>{
+    e.preventDefault()
+    if(mode==='playing')pause()
+    const boot=$('boot')
+    boot.hidden=false
+    boot.textContent='WebGL 上下文丢失 · 请刷新页面重新进入 3D 守防'
+  })
+  installDebugHooks()
   const day=location.hash.match(/^#daily-(\d{1,5})$/)
   switchRun(unlocked&&day?Number(day[1]):undefined)
   requestDraw()
   $('boot').hidden=true
 }
 init().catch(e=>{
-  $('boot').textContent='沙盘加载失败，请使用较新的浏览器。'+e.message
+  const boot=$('boot')
+  boot.hidden=false
+  boot.textContent='3D 战场加载失败：'+(e instanceof Error?e.message:String(e))
   console.error(e)
 })

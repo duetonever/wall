@@ -21,34 +21,32 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - run: node node_modules/vite-node/vite-node.mjs scripts/siege-balance.ts --fps
       - run: npm run release:siege
       - run: npm run build
       - run: npm run stage:pages
-      - name: Ensure offline build and licenses match the committed files
+      - name: Ensure build outputs and licenses match committed files
         run: git diff --exit-code -- play/siege.html src/notices.txt src/siege/notices.txt
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Check offline campaign, no-WebGL fallback, Pages and touch controls
-        timeout-minutes: 6
+      - name: Check 3D FPS WebGL2 siege and classic edition
+        timeout-minutes: 8
         run: |
           python -m pip install playwright==1.62.0
           export WALL_CHROMIUM="$(command -v google-chrome)"
-          python scripts/smoke.py
-          python scripts/entry_smoke.py
-          python scripts/touch_smoke.py
-          python scripts/idle_smoke.py
+          python scripts/smoke_3d.py --dist dist-siege
           python scripts/classic_smoke.py
       - uses: actions/upload-artifact@v4
         with:
-          name: wall-offline
-          path: play/siege.html
+          name: wall-3d-siege
+          path: play
       - uses: actions/upload-pages-artifact@v3
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         with:
           path: dist-pages
   deploy:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     needs: verify
     runs-on: ubuntu-latest
     permissions:

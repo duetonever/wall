@@ -29,6 +29,7 @@ export function summary(run:Campaign,topic?:string){
         emptyCombo:s.controls.emptyCombo,coolingCombo:s.controls.coolingCombo}
     })),
     lastRound:{seconds:+b.seconds.toFixed(2),gate:b.gate,remaining:count(b.wall),
+      crashed:b.crashed,laneStats:b.laneStats.map(l=>({...l})),
       summons:run.daily?{called:b.called,prevented:b.prevented}:undefined,
       combos:b.volleys,best:b.bestCombo,lossLane:b.result==='lost'?b.breachLane:undefined},
     rating:run.cleared?score(b):undefined

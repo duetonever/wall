@@ -1,0 +1,512 @@
+import {describe, expect, it} from 'vitest'
+import type {Road} from '../src/core/types'
+import {Battle, hz, type Input, type Spawn} from '../src/siege/battle'
+import {Campaign} from '../src/siege/campaign'
+import type {TemplateId} from '../src/siege/contracts'
+import {fpsStages, stageTemplates} from '../src/siege/stages'
+import {removeBrickAt, syncWallFromStructure} from '../src/siege/structure'
+import type {Wall} from '../src/siege/wall'
+
+function fullWall(cols = 6): Wall {
+  return [0, 1, 2].map(() =>
+    Array.from({length: cols}, () => Array.from({length: 4}, () => 'stone'))
+  ) as Wall
+}
+
+function carve(battle: Battle, cells: {lane: Road; col: number; row: number}[]): void {
+  for (const cell of cells) removeBrickAt(battle.structure, cell)
+  syncWallFromStructure(battle.wall, battle.structure)
+}
+
+function stage1Battle(): Battle {
+  return new Battle(fullWall(), fpsStages[0], 5, 3, [], {
+    template: stageTemplates[0],
+    structuralMode: true
+  })
+}
+
+describe('M1-B 结构战术接入', () => {
+  it('第 1 关 30 秒双爽点：抽楔石压杀盾阵，再开射孔用床弩击杀盾车与工兵', () => {
+    const battle = stage1Battle()
+    let pulled = false
+    let shot = false
+    let sawBallista = false
+    let sawCrack = false
+    let previewClusters = 0
+
+    for (let t = 0; t < 30 * hz; t++) {
+      const guards = battle.enemies.filter(e => e.kind === 'guard' && e.phase === 'hold')
+      const input: Input = {aim: 1}
+
+      if (!pulled && guards.length >= 4) {
+        previewClusters = battle.getPreview({lane: 1, col: 2, row: 1}).clusters.length
+        input.pull = {lane: 1, col: 2, row: 1}
+        input.pullAim = 1
+        pulled = battle.pullBrick({lane: 1, col: 2, row: 1}, 1, 'player')
+        expect(pulled).toBe(true)
+        expect(previewClusters).toBeGreaterThan(0)
+        expect(battle.pendingCollapses.length).toBeGreaterThan(0)
+      }
+
+      if (pulled && !shot) {
+        const mantlet = battle.enemies.find(e => e.kind === 'mantlet' && e.phase === 'hold')
+        const sapper = battle.enemies.find(e => e.kind === 'sapper' && e.phase === 'hold')
+        if (mantlet && sapper) {
+          const ballista = battle.getGapWeapons(1).find(w => w.weapon === 'ballista')
+          expect(ballista?.unlocked).toBe(true)
+          expect(battle.fireHeavyWeapon(1, 'ballista')).toBe(true)
+          shot = true
+        }
+      }
+
+      battle.tick(input)
+      if (battle.effects.some(e => e.kind === 'crack')) sawCrack = true
+      if (battle.effects.some(e => e.kind === 'ballista')) sawBallista = true
+    }
+
+    expect(pulled).toBe(true)
+    expect(sawCrack).toBe(true)
+    expect(shot).toBe(true)
+    expect(sawBallista).toBe(true)
+    expect(battle.tacticalStats.collapses).toBeGreaterThanOrEqual(1)
+    expect(battle.tacticalStats.crushed).toBeGreaterThanOrEqual(3)
+    expect(battle.tacticalStats.weaponKills).toBeGreaterThanOrEqual(2)
+    expect(battle.enemies.some(e => e.kind === 'mantlet')).toBe(false)
+    expect(battle.enemies.some(e => e.kind === 'sapper')).toBe(false)
+  })
+
+  it('攻城锤撞悬挑时引爆结构自爆坍塌并被砸毁', () => {
+    const battle = new Battle(
+      fullWall(),
+      [{lane: 1, time: 0, progress: .95, kind: 'ram', offset: 0}],
+      5, 0, [], {template: 'overhang_trap', structuralMode: true}
+    )
+
+    let sawPending = false
+    let sawCrack = false
+    for (let t = 0; t < 180; t++) {
+      battle.tick({aim: 1})
+      if (battle.pendingCollapses.length) sawPending = true
+      if (battle.effects.some(e => e.kind === 'crack')) sawCrack = true
+      if (battle.tacticalStats.collapses >= 1 && !battle.enemies.some(e => e.kind === 'ram')) break
+    }
+
+    expect(sawPending).toBe(true)
+    expect(sawCrack).toBe(true)
+    expect(battle.tacticalStats.collapses).toBeGreaterThanOrEqual(1)
+    expect(battle.tacticalStats.crushed).toBeGreaterThanOrEqual(1)
+    expect(battle.enemies.some(e => e.kind === 'ram')).toBe(false)
+    expect(battle.remaining + battle.stats.kills + battle.crashed).toBe(battle.schedule.length)
+  })
+
+  it('快兵穿过大缺口进入 inside，clearInside 可击杀；未清剿者抵达后计入 crashed', () => {
+    const battle = new Battle(
+      fullWall(),
+      [
+        {lane: 0, time: 1.2, progress: .94, kind: 'runner', offset: 0},
+        {lane: 0, time: 2.5, progress: .94, kind: 'runner', offset: 0}
+      ],
+      5, 0, [], {structuralMode: true}
+    )
+
+    // Open a bottom-touching 1x3 breach on lane 0.
+    carve(battle, [
+      {lane: 0, col: 2, row: 0},
+      {lane: 0, col: 2, row: 1},
+      {lane: 0, col: 2, row: 2}
+    ])
+
+    let sawIntrude = false
+    let cleared = false
+    for (let t = 0; t < 220; t++) {
+      if (battle.enemies.some(e => e.phase === 'inside')) {
+        sawIntrude ||= battle.effects.some(e => e.kind === 'intrude')
+        if (!cleared) {
+          expect(battle.clearInside(0)).toBe(true)
+          cleared = true
+        }
+      }
+      battle.tick({aim: 0})
+    }
+
+    // First runner was killed inside the walls.
+    expect(cleared).toBe(true)
+    expect(sawIntrude).toBe(true)
+    expect(battle.tacticalStats.intruders).toBe(1)
+    expect(battle.stats.kills).toBe(1)
+
+    // Let the second runner slip through and reach the inner keep.
+    for (let t = 0; t < 500 && battle.crashed < 1; t++) battle.tick({aim: 0})
+
+    expect(battle.crashed).toBe(1)
+    expect(battle.laneStats[0].crashed).toBeGreaterThanOrEqual(1)
+    expect(battle.gate).toBe(4)
+    expect(battle.stats.breaches).toBeGreaterThanOrEqual(1)
+    expect(battle.remaining + battle.stats.kills + battle.crashed).toBe(battle.schedule.length)
+  })
+
+  it('滚油/喷火/臼炮按缺口解锁并产生对应效果与周期灼烧', () => {
+    // Oil: two-wide bottom gap unlocks only oil.
+    {
+      const battle = new Battle(
+        fullWall(),
+        [{lane: 0, time: 0, progress: .86, kind: 'king', offset: 0}],
+        5, 3, [], {structuralMode: true}
+      )
+      carve(battle, [
+        {lane: 0, col: 1, row: 0},
+        {lane: 0, col: 2, row: 0}
+      ])
+      const status = battle.getGapWeapons(0)
+      expect(status.find(w => w.weapon === 'oil')?.unlocked).toBe(true)
+      expect(status.find(w => w.weapon === 'fire_lance')?.unlocked).toBe(false)
+      expect(status.find(w => w.weapon === 'mortar')?.unlocked).toBe(false)
+
+      battle.tick({aim: 0})
+      const king = battle.enemies.find(e => e.kind === 'king')!
+      const hpBefore = king.hp
+      expect(battle.fireHeavyWeapon(0, 'oil')).toBe(true)
+      expect(king.hp).toBe(hpBefore - 2)
+      expect(battle.effects.some(e => e.kind === 'oil')).toBe(true)
+      expect(battle.rubbleZones.some(z => z.kind === 'oil' && z.lane === 0)).toBe(true)
+
+      for (let t = 0; t < 61; t++) battle.tick({aim: 0})
+      expect(king.hp).toBeLessThan(hpBefore - 2)
+      expect(battle.fireHeavyWeapon(0, 'oil')).toBe(false)
+    }
+
+    // Fire lance: 2x2 gap with remaining charge bricks on the powder template.
+    {
+      const battle = new Battle(
+        fullWall(),
+        [
+          {lane: 0, time: 0, progress: .7, kind: 'guard', shield: true, offset: 0},
+          {lane: 0, time: 0, progress: .9, kind: 'king', offset: 2},
+          {lane: 0, time: 0, progress: .2, kind: 'guard', offset: -2}
+        ],
+        5, 3, [], {template: 'powder_flame', structuralMode: true}
+      )
+      carve(battle, [
+        {lane: 0, col: 1, row: 0},
+        {lane: 0, col: 1, row: 1},
+        {lane: 0, col: 2, row: 0},
+        {lane: 0, col: 2, row: 1}
+      ])
+      expect(battle.getGapWeapons(0).find(w => w.weapon === 'fire_lance')?.unlocked).toBe(true)
+      expect(battle.structure[0].cells[3][1]?.element).toBe('charge')
+
+      battle.tick({aim: 0})
+      const king = battle.enemies.find(e => e.kind === 'king')!
+      const kingHp = king.hp
+      const reserve = battle.reserve
+      expect(battle.fireHeavyWeapon(0, 'fire_lance')).toBe(true)
+      expect(battle.reserve).toBe(reserve - 1)
+      expect(king.hp).toBe(kingHp - 3)
+      expect(battle.enemies.some(e => e.kind === 'guard' && e.progress > .65 && e.progress < .75)).toBe(false)
+      expect(battle.enemies.some(e => e.kind === 'guard' && e.progress < .3)).toBe(true)
+      expect(battle.tacticalStats.weaponKills).toBeGreaterThanOrEqual(1)
+      expect(battle.effects.some(e => e.kind === 'flame')).toBe(true)
+      expect(battle.pendingCollapses.length).toBeGreaterThanOrEqual(1)
+      expect(battle.structure[0].cells[3][1]?.element).not.toBe('charge')
+      expect(battle.structure[0].cells[4][1]?.element).not.toBe('charge')
+    }
+
+    // Mortar: a 3x2 top opening unlocks it; densest cluster takes 4 damage, stun, knockback and crater.
+    {
+      const battle = new Battle(
+        fullWall(),
+        [
+          {lane: 0, time: 0, progress: .6, kind: 'king', offset: 0},
+          {lane: 0, time: 0, progress: .6, kind: 'guard', shield: true, offset: 1},
+          {lane: 0, time: 0, progress: .85, kind: 'guard', offset: 2},
+          {lane: 0, time: 0, progress: .2, kind: 'guard', offset: 3}
+        ],
+        5, 3, [], {structuralMode: true}
+      )
+      carve(battle, [
+        {lane: 0, col: 1, row: 2},
+        {lane: 0, col: 1, row: 3},
+        {lane: 0, col: 2, row: 2},
+        {lane: 0, col: 2, row: 3},
+        {lane: 0, col: 3, row: 2},
+        {lane: 0, col: 3, row: 3}
+      ])
+      const status = battle.getGapWeapons(0)
+      expect(status.find(w => w.weapon === 'mortar')?.unlocked).toBe(true)
+      expect(status.find(w => w.weapon === 'oil')?.unlocked).toBe(false)
+
+      battle.tick({aim: 0})
+      const king = battle.enemies.find(e => e.kind === 'king')!
+      const resolved = (() => {
+        expect(battle.fireHeavyWeapon(0, 'mortar')).toBe(true)
+        expect(battle.effects.some(e => e.kind === 'mortar')).toBe(true)
+        expect(king.hp).toBe(18)
+        expect(king.progress).toBeLessThan(.45)
+        expect(king.stun).toBeGreaterThanOrEqual(60)
+        expect(battle.rubbleZones.some(z => z.kind === 'crater' && z.lane === 0)).toBe(true)
+        expect(battle.tacticalStats.weaponKills).toBeGreaterThanOrEqual(2)
+        const far = battle.enemies.find(e => e.kind === 'guard' && e.progress < .3)
+        expect(far?.hp).toBe(2)
+        return true
+      })()
+      expect(resolved).toBe(true)
+    }
+  })
+
+  it('双跑完全确定且守恒不变量始终成立', () => {
+    const scripted = () => {
+      const battle = stage1Battle()
+      let pulled = false
+      let shot = false
+      let log = ''
+      for (let t = 0; t < 30 * hz; t++) {
+        const input: Input = {aim: 1}
+        const guards = battle.enemies.filter(e => e.kind === 'guard' && e.phase === 'hold')
+        if (!pulled && guards.length >= 4) {
+          input.pull = {lane: 1, col: 2, row: 1}
+          pulled = true
+        }
+        if (pulled && !shot) {
+          const mantlet = battle.enemies.find(e => e.kind === 'mantlet' && e.phase === 'hold')
+          const sapper = battle.enemies.find(e => e.kind === 'sapper' && e.phase === 'hold')
+          if (mantlet && sapper) {
+            input.weapon = {lane: 1, id: 'ballista'}
+            shot = true
+          }
+        }
+        battle.tick(input)
+        if (t % 60 === 0) log += `${battle.frame}:${battle.enemies.length}:${battle.stats.kills}:${battle.crashed}|`
+      }
+      return JSON.stringify({
+        log,
+        stats: battle.stats,
+        tactical: battle.tacticalStats,
+        enemies: battle.enemies,
+        effects: battle.effects,
+        structure: battle.structure,
+        rubble: battle.rubbleZones,
+        pending: battle.pendingCollapses,
+        result: battle.result,
+        gate: battle.gate,
+        crashed: battle.crashed,
+        remaining: battle.remaining
+      })
+    }
+    expect(scripted()).toBe(scripted())
+
+    // Conservation across all four structural stages with mixed structural inputs.
+    for (const [index, stage] of fpsStages.entries()) {
+      const battle = new Battle(fullWall(), stage, 5, 3, [], {
+        template: stageTemplates[index],
+        structuralMode: true
+      })
+      for (let t = 0; t < 1500; t++) {
+        const aim = (index % 3) as Road
+        const input: Input = {aim}
+        if (t % 360 === 0) input.pull = {lane: ((index + t / 360) % 3) as Road, col: 2, row: 1}
+        if (t % 420 === 0) input.weapon = {lane: aim, id: 'ballista'}
+        battle.tick(input)
+        const total = battle.remaining + battle.stats.kills + battle.crashed
+        if (total !== battle.schedule.length) {
+          throw new Error(`stage ${index} frame ${battle.frame}: ${total} !== ${battle.schedule.length}`)
+        }
+      }
+      expect(battle.remaining + battle.stats.kills + battle.crashed).toBe(battle.schedule.length)
+    }
+  })
+
+  it('兼容旧模式：stats 键不变、默认不启用结构结阵、Campaign 存档 v1 兼容并支持模板传递', () => {
+    const legacy = new Battle(fullWall(), [{lane: 0, time: 0, progress: .86, kind: 'guard', offset: 0}])
+    expect(legacy.structuralMode).toBe(false)
+    expect(Object.keys(legacy.stats)).toEqual([
+      'throws', 'kills', 'combos', 'explosions', 'damage', 'lost', 'breaches', 'sling', 'echoes', 'recovered'
+    ])
+    expect(legacy.tacticalStats).toEqual({collapses: 0, crushed: 0, weaponKills: 0, intruders: 0, repairs: 0})
+    for (let t = 0; t < 120; t++) legacy.tick({aim: 0})
+    expect(legacy.enemies[0]?.phase).not.toBe('hold')
+
+    const oldRun = new Campaign(45)
+    const oldData = JSON.parse(oldRun.snapshot())
+    expect(oldData.version).toBe(1)
+    expect(oldData).not.toHaveProperty('template')
+    expect(Campaign.resume(JSON.stringify(oldData)).run.stage).toBe(0)
+
+    expect(stageTemplates.length).toBe(4)
+    expect(fpsStages.length).toBe(4)
+    const run = new Campaign(45, false, true)
+    expect(run.structuralMode).toBe(true)
+    expect(run.template).toBe(stageTemplates[0] as TemplateId)
+    expect(run.battle.template).toBe(stageTemplates[0])
+    expect(run.battle.schedule).toEqual(fpsStages[0])
+    run.setTemplate('powder_flame')
+    expect(run.battle.template).toBe('powder_flame')
+    const saved = JSON.parse(run.snapshot())
+    expect(saved.version).toBe(1)
+    expect(saved.template).toBe('powder_flame')
+    expect(Campaign.resume(JSON.stringify(saved)).run.battle.template).toBe('powder_flame')
+  })
+
+  it('回归修复：reconcile 检出同数换砖/重排、臼炮震落悬挑不生成白嫖飞砖、坍塌未落地不提前判胜、gate<=0 防御判负', () => {
+    // 1. reconcile detects stack/kind signature change even when total brick count stays equal (take + restock)
+    {
+      const wall = fullWall()
+      wall[0][5] = ['heavy', 'bomb', 'stone', 'heavy']
+      const battle = new Battle(wall, [{lane: 1, time: 0, progress: .4, kind: 'skull', offset: 0}], 5, 4, [], {structuralMode: true})
+      expect(battle.structure[0].cells[5][3]?.kind).toBe('heavy')
+      // Simulate take('combo') + restock() leaving exact same brick count (72 === 72) but plain stones in col 5
+      battle.wall[0][5] = ['stone', 'stone', 'stone', 'stone']
+      battle.getPreview({lane: 0, col: 5, row: 3})
+      expect(battle.structure[0].cells[5][3]?.kind).toBe('stone')
+      expect(battle.structure[0].cells[5][0]?.kind).toBe('stone')
+
+      // Moving one brick from col 0 to col 1 keeps total count unchanged, still reconciled
+      battle.wall[0][0].pop()
+      battle.wall[0][1].push('heavy')
+      battle.getGapWeapons(0)
+      expect(battle.structure[0].cells[0][3]).toBeNull()
+      expect(battle.structure[0].cells[1][4]?.kind).toBe('heavy')
+    }
+
+    // 2. Mortar shaking lone overhang bricks does not spawn a free thrown brick flight
+    {
+      const battle = new Battle(
+        fullWall(),
+        [{lane: 0, time: 0, progress: .6, kind: 'king', offset: 0}],
+        5, 3, [], {template: 'overhang_trap', structuralMode: true}
+      )
+      // Open a 3-wide top gap (cols 1,2,3 row 3) so mortar unlocks, leaving overhang at col 2 row 2 (supported from below, no cluster above)
+      carve(battle, [
+        {lane: 0, col: 1, row: 3},
+        {lane: 0, col: 2, row: 3},
+        {lane: 0, col: 3, row: 3}
+      ])
+      battle.tick({aim: 0})
+      const flightsBefore = battle.flights.length
+      expect(battle.fireHeavyWeapon(0, 'mortar')).toBe(true)
+      expect(battle.flights.length).toBe(flightsBefore)
+    }
+
+    // 3. Victory waits for pendingCollapses to settle before setting result = 'won'
+    {
+      const battle = new Battle(
+        fullWall(),
+        [{lane: 1, time: 0, progress: .85, kind: 'skull', offset: 0}],
+        5, 0, [], {template: 'overhang_trap', structuralMode: true}
+      )
+      battle.tick({aim: 1})
+      expect(battle.pullBrick({lane: 1, col: 2, row: 1}, 1, 'player')).toBe(true)
+      expect(battle.pendingCollapses.length).toBe(1)
+      // Kill the only enemy immediately before collapse settles
+      battle.enemies = []
+      battle.tick({aim: 1})
+      expect(battle.pendingCollapses.length).toBe(1)
+      expect(battle.result).toBe('playing')
+      for (let i = 0; i < 40 && battle.result === 'playing'; i++) battle.tick({aim: 1})
+      expect(battle.pendingCollapses.length).toBe(0)
+      expect(battle.result).toBe('won')
+    }
+
+    // 4. Defeat checks defensively handle gate <= 0
+    {
+      const battle = new Battle(
+        [[], [], []],
+        [{lane: 0, time: 0, progress: 1, kind: 'skull', offset: 0}],
+        0, 0, [], {structuralMode: true}
+      )
+      battle.tick({aim: 0})
+      expect(battle.result).toBe('lost')
+    }
+  })
+
+  it('回归修复：工兵/盾车空墙前推后修墙不回传、破门击退盾兵清除驻守防二次驻守、每日+结构模式沿用每日波次', () => {
+    // 1. Sapper advancing past 0.58 when wall is empty must not teleport back to 0.58 after repair
+    {
+      const battle = new Battle(
+        fullWall(1),
+        [{lane: 0, time: 0, progress: .57, kind: 'sapper', offset: 0}],
+        5, 2, [], {structuralMode: true}
+      )
+      for (let i = 0; i < 20; i++) battle.tick({aim: 0})
+      const sapper = battle.enemies[0]!
+      expect(sapper.phase).toBe('hold')
+      expect(sapper.progress).toBeCloseTo(.58, 3)
+
+      // Empty lane 0 wall so sapper advances past 0.58
+      carve(battle, [
+        {lane: 0, col: 0, row: 0},
+        {lane: 0, col: 0, row: 1},
+        {lane: 0, col: 0, row: 2},
+        {lane: 0, col: 0, row: 3}
+      ])
+      for (let i = 0; i < 90; i++) battle.tick({aim: 0})
+      const advanced = sapper.progress
+      expect(advanced).toBeGreaterThan(.65)
+
+      // Repair a brick on lane 0: sapper must NOT teleport backward to 0.58
+      expect(battle.repairBrick({lane: 0, col: 0, row: 0})).toBe(true)
+      battle.tick({aim: 0})
+      expect(sapper.progress).toBeGreaterThanOrEqual(advanced)
+    }
+
+    // 2. Breach pushback on a holding guard clears hold state so it neither holds at 0.66 nor double-holds at 0.88
+    {
+      const battle = new Battle(
+        [[], [], []],
+        [
+          {lane: 1, time: 0, progress: .879, kind: 'guard', offset: 0},
+          {lane: 1, time: 0.2, progress: 1, kind: 'skull', offset: 0}
+        ],
+        5, 0, [], {structuralMode: true}
+      )
+      for (let i = 0; i < 5; i++) battle.tick({aim: 1})
+      const guard = battle.enemies.find(e => e.kind === 'guard')!
+      expect(guard.phase).toBe('hold')
+      expect(guard.progress).toBeCloseTo(.88, 3)
+
+      // Advance until skull spawns & breaches empty lane 1, pushing guard back to ~0.66
+      for (let i = 0; i < 15; i++) battle.tick({aim: 1})
+      expect(guard.progress).toBeCloseTo(.66, 2)
+      expect(guard.phase).toBe('approach')
+      expect(guard.holdTicks).toBe(0)
+
+      // Let stun expire and let guard march past 0.88: it must NOT re-enter hold
+      let sawSecondHold = false
+      for (let i = 0; i < 240 && battle.enemies.includes(guard); i++) {
+        battle.tick({aim: 1})
+        if (guard.phase === 'hold') sawSecondHold = true
+      }
+      expect(sawSecondHold).toBe(false)
+    }
+
+    // 3. Campaign with daily=true AND structuralMode=true uses dailyStage(seed) while keeping structuralMode=true
+    {
+      const dailyClassic = new Campaign(20700, true, false)
+      const dailyFps = new Campaign(20700, true, true)
+      expect(dailyFps.structuralMode).toBe(true)
+      expect(dailyFps.battle.structuralMode).toBe(true)
+      expect(dailyFps.battle.schedule).toEqual(dailyClassic.battle.schedule)
+      expect(dailyFps.battle.schedule).not.toEqual(fpsStages[3])
+
+      const restored = Campaign.resume(dailyFps.snapshot()).run
+      expect(restored.daily).toBe(true)
+      expect(restored.structuralMode).toBe(true)
+      expect(restored.battle.schedule).toEqual(dailyClassic.battle.schedule)
+    }
+
+    // 4. fpsStages pacing & vanguard shield checks
+    {
+      const fps1Times = [...new Set(fpsStages[0].map(s => s.time))].sort((a, b) => a - b)
+      for (let i = 1; i < fps1Times.length; i++) {
+        expect(fps1Times[i] - fps1Times[i - 1]).toBeLessThanOrEqual(3.5)
+      }
+      const fps2OpeningSkulls = fpsStages[1].filter(s => s.time === 0 && s.kind === 'skull')
+      expect(fps2OpeningSkulls.every(s => s.progress === .55)).toBe(true)
+      for (const stage of fpsStages) {
+        const shieldedGuards = stage.filter(s => s.kind === 'guard' && s.shield)
+        expect(shieldedGuards.length).toBeLessThanOrEqual(3)
+      }
+      expect(fpsStages[2].filter(s => s.kind === 'guard' && !s.shield).length).toBeGreaterThan(0)
+      expect(fpsStages[3].filter(s => s.kind === 'guard' && !s.shield).length).toBeGreaterThan(0)
+    }
+  })
+})

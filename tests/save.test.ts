@@ -142,3 +142,22 @@ test('未作修改时也发现另一页更新，不用等到下一次编辑',()=
   slot.write(raw)
   expect(value).toEqual(new Campaign(43).snapshot())
 })
+
+test('结构战役使用关卡模板与波次，v1 存档按需附加并恢复结构字段',()=>{
+  const legacy=JSON.parse(new Campaign().snapshot())
+  expect(legacy.version).toBe(1)
+  expect(legacy).not.toHaveProperty('template')
+  expect(legacy).not.toHaveProperty('structuralMode')
+
+  const run=new Campaign(45,false,true)
+  expect(run.template).toBe('overhang_trap')
+  expect(run.battle.template).toBe(run.template)
+  expect(run.battle.structuralMode).toBe(true)
+  const data=JSON.parse(run.snapshot())
+  expect(data).toMatchObject({version:1,template:run.template,structuralMode:true})
+  const restored=Campaign.resume(JSON.stringify(data)).run
+  expect(restored.template).toBe(run.template)
+  expect(restored.battle.template).toBe(run.template)
+  expect(restored.battle.structuralMode).toBe(true)
+  expect(restored.battle.schedule).toEqual(run.battle.schedule)
+})

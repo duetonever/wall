@@ -3,6 +3,7 @@ import {icon,$,laneNames,mini} from './art'
 import {formations,type Formation,slotKey,type Workshop,type Slot} from './workshop'
 import {blockNames, icons, recipe, encode,decode,book,dailyBook,recipeId,description} from './recipe'
 import {count,type Block,type Stack} from './wall'
+import {ELEMENT_NAMES, TEMPLATE_NAMES, type BrickCoord, type CollapsePreview, type Element as BrickElement, type GapWeaponStatus, type TemplateId} from './contracts'
 
 const samples:Stack[]=[['heavy','bomb','bomb','spring'],['bomb','heavy','bomb','spring'],['stone','stone','stone','stone']]
 const same=(a:Slot|undefined,b:Slot)=>a?.lane===b.lane&&a?.col===b.col&&a.row===b.row
@@ -29,6 +30,7 @@ export class Bench {
   private mounted=false
   private lastSave=-1
   private catalogProgress=-1
+  private collapseResult?:{coord:BrickCoord;preview:CollapsePreview;beforeWeapons:GapWeaponStatus[];afterWeapons:GapWeaponStatus[]}
   private get presets():Stack[]{
     return this.daily?[['bomb','magnet','bomb','spring'],['ice','bomb','magnet','heavy'],...samples.slice(0,2)]:samples
   }
@@ -136,6 +138,11 @@ export class Bench {
     this.render()
   }
   undo(){if(this.shop.history.length)this.act('undo')}
+  private elementTarget(s:Slot,stack:Stack):BrickCoord{
+    if(this.pending?.row!==undefined)
+      return {lane:this.pending.lane,col:this.pending.col,row:this.pending.row}
+    return {lane:s.lane,col:s.col,row:Math.max(0,stack.length-1)}
+  }
   private act(cmd:string){
     this.tap()
     const s=this.focus
@@ -147,11 +154,40 @@ export class Bench {
     this.pending=undefined
     if(cmd==='deploy')return this.fight()
     if(cmd==='trial'){this.record();return this.test()}
+    if(cmd.startsWith('template:')){
+      const id=cmd.slice(9) as TemplateId
+      this.shop.useTemplate(id)
+      this.collapseResult=undefined
+      this.note='已套用「'+TEMPLATE_NAMES[id].name+'」：'+TEMPLATE_NAMES[id].summary
+      this.pending=undefined
+      return this.render()
+    }
+    if(cmd.startsWith('element:')){
+      const element=cmd.slice(8) as BrickElement
+      const target=this.elementTarget(s,stack)
+      const changed=this.shop.setElement(target,element)
+      this.collapseResult=undefined
+      this.note=changed?'已将第 '+(target.row+1)+' 层改为「'+ELEMENT_NAMES[element]+'」。':'该位置没有可改造的砖块。'
+      this.pending=undefined
+      return this.render()
+    }
+    if(cmd==='collapse'){
+      const target=this.elementTarget(s,stack)
+      const result=this.shop.drillCollapse(target)
+      this.collapseResult={coord:target,...result}
+      this.note=result.preview.fallenCount
+        ?'倒塌预演：坠落 '+result.preview.fallenCount+' 块，预计伤害 '+result.preview.estimatedDamage+'。'
+        :'倒塌预演：仅拆单砖，无连锁坠落。'
+      this.pending=undefined
+      return this.render()
+    }
     if(cmd==='undo'){
       this.shop.undo()
+      this.collapseResult=undefined
       this.note='已撤销上一次修改。'
     }else if(cmd==='reset'){
       this.shop.reset()
+      this.collapseResult=undefined
       this.note='已还原入坊时的排列、首发和锁定位置。'
     }else if(cmd==='first'){
       this.focus=this.shop.setFirst(s)
@@ -199,6 +235,44 @@ export class Bench {
       btn.querySelector('em')!.textContent=shot?shot.damage+' 伤 · '+effect(shot):''
     })
   }
+  private updateBuildState(){
+    const panel=this.panel
+    panel.querySelectorAll<HTMLButtonElement>('[data-action^="template:"]').forEach(btn=>{
+      const id=btn.dataset.action!.slice(9)
+      btn.setAttribute('aria-pressed',String(this.shop.template===id))
+    })
+    const stack=this.shop.wall[this.focus.lane][this.focus.col]
+    const target=this.elementTarget(this.focus,stack)
+    const cell=this.shop.structure[target.lane]?.cells[target.col]?.[target.row]
+    panel.querySelectorAll<HTMLButtonElement>('[data-action^="element:"]').forEach(btn=>{
+      const id=btn.dataset.action!.slice(8)
+      btn.setAttribute('aria-pressed',String(cell?.element===id))
+    })
+    const gap=panel.querySelector<HTMLElement>('.gapWeapons')
+    if(gap){
+      gap.innerHTML=this.shop.getGapWeapons().map(entry=>{
+        const marks=entry.weapons.map(w=>(w.unlocked?'✓':'·')+w.name).join(' ')
+        return `<span><b>${laneNames[entry.lane]}</b> 缺口 ${entry.gaps.length} · ${marks}</span>`
+      }).join('')
+    }
+    const box=panel.querySelector<HTMLElement>('.collapseResult')
+    if(box){
+      const r=this.collapseResult
+      if(!r){
+        box.classList.remove('active')
+        box.textContent='选一块砖后点「倒塌预演试训」，预览坠落方向与重武解锁变化。'
+      }else{
+        box.classList.add('active')
+        const level={safe:'安全',warn:'警示',collapse_out:'外塌',collapse_in:'内塌'}[r.preview.stressLevel]
+        const changes=r.afterWeapons.filter((w,i)=>w.unlocked!==r.beforeWeapons[i]?.unlocked)
+          .map(w=>w.name+(w.unlocked?' 解锁':' 失去'))
+        box.innerHTML=`<b>${laneNames[r.coord.lane]}第 ${r.coord.col+1} 垛第 ${r.coord.row+1} 层 · ${level}</b>`+
+          `<br>坠落 ${r.preview.fallenCount} 块（外 ${r.preview.outwardCount} / 内 ${r.preview.inwardCount}） · 伤害 ${r.preview.estimatedDamage}`+
+          `<br>${r.preview.flags.join(' · ')}`+
+          (changes.length?`<br>重武变化：${changes.join('、')}`:'<br>重武解锁无变化')
+      }
+    }
+  }
   render(){
     if(this.lastSave!==this.shop.edits){
       this.save()
@@ -235,7 +309,16 @@ export class Bench {
         }
         pile.querySelectorAll<HTMLElement>('.block').forEach((cell,i)=>{
           const row=3-i,kind=wall[road][j][row]
-          if(!cell.classList.contains(kind)){
+          if(kind===undefined){
+            if(!cell.classList.contains('empty')){
+              cell.className='block empty'
+              cell.textContent=''
+              cell.setAttribute('aria-label',format(s)+'第 '+(row+1)+' 层空位')
+            }
+            cell.classList.remove('selected')
+            return
+          }
+          if(!cell.classList.contains(kind)||cell.classList.contains('empty')){
             cell.className='block '+kind
             cell.textContent=icons[kind]
             cell.setAttribute('aria-label',format(s)+'第 '+(row+1)+' 层'+blockNames[kind])
@@ -272,6 +355,7 @@ export class Bench {
     preview('paste',this.clipboard)
     this.presets.forEach((pattern,i)=>preview('sample'+i,pattern))
     this.updateForecast()
+    this.updateBuildState()
     if(this.catalogProgress!==progress){
       this.catalogProgress=progress
       el('.collectionBook summary').textContent='分享与图鉴 · 已试 '+progress+' / '+catalog.length
@@ -311,6 +395,16 @@ export class Bench {
       <h4>一键调配 <small>◆ 首发与锁定垛不外借</small></h4>
       <div class="presets">${this.presets.map((pattern,i)=>`<button data-action="sample${i}">${recipe(pattern).name}<em></em><small></small></button>`).join('')}</div>
       <p></p>
+      <h4>墙体构筑模板 <small>整套垛型，一键套用</small></h4>
+      <div class="templates">${(Object.keys(TEMPLATE_NAMES) as TemplateId[]).map(id=>`<button data-action="template:${id}" aria-pressed="${this.shop.template===id}"><b>${TEMPLATE_NAMES[id].name}</b><small>${TEMPLATE_NAMES[id].summary}</small></button>`).join('')}</div>
+      <h4>单砖结构元件 <small>作用于当前选中砖格</small></h4>
+      <div class="elements">${(Object.keys(ELEMENT_NAMES) as BrickElement[]).map(id=>`<button data-action="element:${id}" aria-pressed="false">${ELEMENT_NAMES[id]}</button>`).join('')}</div>
+      <h4>三路缺口与重武解锁</h4>
+      <div class="gapWeapons" role="status"></div>
+      <div class="drill">
+      <button class="drillBtn" data-action="collapse">${icon('aim')}一键倒塌预演试训</button>
+      <div class="collapseResult" role="status"></div>
+      </div>
     </div></div>
     <div class="deploy"><div><b>${this.daily?'每日挑战':'第二章'} · ${count(wall)} 块砖</b><p></p></div>
     <button class="jump" data-action="rack">回城墙</button>

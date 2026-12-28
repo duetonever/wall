@@ -8,7 +8,7 @@ import {end,type Block} from './wall'
 import {blockGeometry,clamp,colors,crestGeometry,location,Pieces,Stage,xAt} from './boardScene'
 import {Ranks} from './boardUnits'
 
-export {pointOnLane,project} from './boardScene'
+export {pointOnLane,project,projectPoint,setPortraitView,viewMetrics} from './boardScene'
 
 const plain=(color:number,opacity=1)=>new T.MeshBasicMaterial({color,transparent:opacity<1,opacity,depthWrite:opacity===1})
 const ash=[0xfffefd,0xf4f8fa,0xffffff,0xfef9f4,0xf6f8f8]
@@ -25,13 +25,20 @@ function scope(){
   return g
 }
 
-function ammoFrame(){
+function ammoFrame(color=0xffe078){
   const g=new T.Group()
-  const gold=plain(0xffe078)
+  const mat=plain(color)
   for(const sign of [-1,1]){
-    box(g,gold,sign*.452,0,0,.07,1,.025,0,false)
-    box(g,gold,0,sign*.49,0,1,.023,.025,0,false)
+    box(g,mat,sign*.452,0,0,.07,1,.025,0,false)
+    box(g,mat,0,sign*.49,0,1,.023,.025,0,false)
   }
+  return g
+}
+
+function lockBeacon(){
+  const g=new T.Group()
+  box(g,plain(0xffcf48,.22),0,.08,wallZ+.78,brickW+.25,.05,.72,0,false)
+  box(g,plain(0xffdf68,.95),0,.11,wallZ+1.12,brickW+.25,.08,.11,0,false)
   return g
 }
 
@@ -61,7 +68,9 @@ export class SiegeBoard {
   private flag!:T.Group
   private ranks!:Ranks
   private cue=scope()
-  private ammo=ammoFrame()
+  private ammo=ammoFrame(0xffe078)
+  private feedCue=ammoFrame(0x7af5e1)
+  private lockBar=lockBeacon()
   private holes=roads.map(()=>breach())
   private blink=0
   private reduce=false
@@ -75,7 +84,7 @@ export class SiegeBoard {
     this.ranks=new Ranks(scene)
     this.knight=actor('Knight')
     this.flag=prop('flag_red',pierX(2),lookout,wallZ,6,-Math.PI/2)
-    scene.add(this.flag,this.knight.root,this.cue,this.ammo,...this.holes)
+    scene.add(this.flag,this.knight.root,this.cue,this.ammo,this.feedCue,this.lockBar,...this.holes)
     for(const lane of roads)this.holes[lane].position.set(laneX(lane),floor,wallZ)
     this.blocks={
       stone:new Pieces(scene,blockGeometry('stone'),96),
@@ -94,12 +103,17 @@ export class SiegeBoard {
   dispose(){this.stage?.dispose()}
   private build(b:Battle){
     this.ammo.visible=false
+    this.feedCue.visible=false
+    this.lockBar.visible=b.locked!==undefined
+    if(b.locked!==undefined)this.lockBar.position.x=laneX(b.locked)
     const selected=b.source(true)
+    const feedLane=b.source(false)
     for(const lane of roads){
       const line=b.wall[lane]
       const len=line.length
       const width=brickW/len
       const outer=end(line,true)
+      const inner=end(line,false)
       this.holes[lane].visible=outer<0
       for(let i=0;i<len;i++){
         const stack=line[i]
@@ -116,6 +130,11 @@ export class SiegeBoard {
           this.ammo.visible=true
           this.ammo.position.set(x,floor+stack.length*brickH/2,wallZ+.602)
           this.ammo.scale.set(width,stack.length*brickH,1)
+        }
+        if(lane===feedLane && i===inner){
+          this.feedCue.visible=true
+          this.feedCue.position.set(x,floor+(stack.length-.5)*brickH,wallZ+.606)
+          this.feedCue.scale.set(width,brickH,1)
         }
       }
     }
