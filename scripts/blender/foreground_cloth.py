@@ -5,7 +5,7 @@ from mathutils import Vector
 import build_realistic_characters as r4
 
 
-def relax(grid):
+def relax(grid, knight):
     # Damped Verlet cloth with stretch, shear and bending constraints. Pin the yoke.
     pts = np.array(grid, dtype=float)
     rows,cols = pts.shape[:2]
@@ -38,6 +38,14 @@ def relax(grid):
                 p[b] -= correction
             p[:,2] = np.maximum(p[:,2],.039)
     p[:cols] = fixed
+    if knight:
+        # Rest-pose clearance for the existing side scabbard, taper across folds.
+        x,y,z = p.T
+        along = np.clip((.958-z)/.818,0,1)
+        centre = .233+.093*along
+        clearance = .019+.632*along+.058
+        falloff = np.exp(-((x-centre)/.132)**2)
+        y += np.maximum(0,clearance-y)*falloff
     return [[Vector(v) for v in row] for row in pts]
 
 
@@ -46,7 +54,7 @@ def actor(name,keys):
     original = r4.ArmorBuilder.add_cloth_grid
     def cloth(self,grid,mat,*args,**kwargs):
         if len(grid)==20 and len(grid[0])==41:
-            grid = relax(grid)
+            grid = relax(grid,name=='knight_warden')
         return original(self,grid,mat,*args,**kwargs)
     mats = {k:bpy.data.materials.new(k) for k in keys}
     with patch.object(r4.ArmorBuilder,'add_cloth_grid',cloth):

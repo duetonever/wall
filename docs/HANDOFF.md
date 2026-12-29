@@ -83,3 +83,5 @@
 ## Godot 前景重制 · feat/realistic-asset-night
 
 基线 e42ed22。第一检查点替换召唤火盆，保留原节点和占地。已通过结构检查、同光位 Cycles 重导入对照、Godot 4.7 无头导入与主场景启动。云端 Xvfb 无法创建显示套接字，未验收 Forward+ 实机画面和帧率。复现、扫描来源、局限及对照见 [前景资产](FOREGROUND.md)。要单件退回可从基线提取同路径 GLB 后重新导入，不需要改游戏逻辑。
+
+第二检查点完成骑士与双亡魂 2K 单图集。GLB 对照和 Godot 4.7 主场景无头启动通过。tests/godot_foreground.gd 已对 15 条动画逐条采样，3 套骨架各 23 骨骼。角色总计增加约 5.02 MB。具体局限、材质替代和复现方法见 [前景资产](FOREGROUND.md)。

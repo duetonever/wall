@@ -45,11 +45,13 @@ def render(path, target, rear, close):
         light = bpy.context.object
         light.data.energy,light.data.color,light.data.size = energy,color,size
         aim(light,(0,0,1))
-    hero = 'characters' in str(path) or path.stem in ('knight_warden','wraith_necromancer','wraith_minion')
+    hero = path.parent.name in ('knight_warden','wraith_necromancer','wraith_minion')
     bpy.ops.object.camera_add(location=(1.65,sign*4.2,2.22 if hero else 2.65))
     cam = scene.camera = bpy.context.object
     cam.data.type = 'ORTHO'
     cam.data.ortho_scale = (1.16 if close else 2.22) if hero else (.98 if close else 2.12)
+    if path.parent.name in ('castle_ballista_turret','castle_oil_cauldron'):
+        cam.data.ortho_scale = 1.42 if close else 2.91
     aim(cam, (0,0,(1.52 if hero else 1.04) if close else (.99 if hero else .81)))
     scene.render.filepath = str(target)
     bpy.ops.render.render(write_still=True)

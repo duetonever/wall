@@ -1,0 +1,44 @@
+extends SceneTree
+
+# Use the same PackedScenes as the stage. This also works on dummy display CI.
+# Godot imports the glTF loop marker Pry_Loop as Pry, used by WraithController.
+const CLIPS := {
+	"knight_warden": ["Idle", "Walk", "Running_A", "Dodge", "Command_Mark", "Cheer"],
+	"wraith_minion": ["Idle_Combat", "Running_A", "Pry", "Throw_Brick", "Hit_A"],
+	"wraith_necromancer": ["Idle_Combat", "Running_A", "Cast_Spell", "Hit_A"],
+}
+
+var failed := false
+
+
+func _initialize() -> void:
+	run.call_deferred()
+
+
+func check(ok: bool, label: String) -> void:
+	if not ok:
+		failed = true
+		push_error(label)
+
+
+func run() -> void:
+	for id in CLIPS:
+		var actor := (load("res://assets/characters/%s.glb" % id) as PackedScene).instantiate()
+		root.add_child(actor)
+		var skeleton := actor.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
+		var player := actor.find_children("*", "AnimationPlayer", true, false)[0] as AnimationPlayer
+		var model := actor.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
+		check(skeleton.get_bone_count() == 23 and model.skin != null, id + " rig")
+		check(model.mesh.get_surface_count() == 1, id + " surface")
+		var mat := model.mesh.surface_get_material(0) as BaseMaterial3D
+		check(mat.albedo_texture != null and mat.normal_enabled and mat.emission_enabled, id + " PBR")
+		print(id, " imports ", player.get_animation_list())
+		for clip in CLIPS[id]:
+			check(player.has_animation(clip), id + " missing " + clip)
+			player.play(clip)
+			player.advance(player.current_animation_length * 0.45)
+			for bone in skeleton.get_bone_count():
+				check(skeleton.get_bone_global_pose(bone).is_finite(), id + " pose " + clip)
+		print(id, " sampled ", CLIPS[id].size(), " animations with ", skeleton.get_bone_count(), " bones")
+		actor.free()
+	quit(1 if failed else 0)
