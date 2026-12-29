@@ -673,7 +673,16 @@ export class Battle {
 
   getPreview(coord: BrickCoord): CollapsePreview {
     this.reconcile()
-    return previewCollapse(this.structure, coord)
+    const preview = previewCollapse(this.structure, coord)
+    if (this.structuralMode && this.perks.includes('overhang_heavy')) {
+      for (const cluster of preview.clusters) {
+        const center = (cluster.minProgress + cluster.maxProgress) / 2
+        const halfWidth = (cluster.maxProgress - cluster.minProgress) * 1.18 / 2
+        cluster.minProgress = Math.max(0, center - halfWidth)
+        cluster.maxProgress = Math.min(1, center + halfWidth)
+      }
+    }
+    return preview
   }
 
   private laneBreachRisk(lane: Road) {

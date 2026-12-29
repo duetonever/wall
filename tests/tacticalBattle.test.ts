@@ -617,6 +617,11 @@ describe('M1-B 结构战术接入', () => {
       expect(dialog.innerHTML).not.toContain('尚未触发「外塌倒塌」')
       expect(dialog.innerHTML).toContain('撞墙 <b>2</b>')
       expect(dialog.innerHTML).toContain('破门 <b>5</b>')
+      // A runner that entered but was cleared must not be blamed for a later,
+      // unrelated wall breach; only an actual inside gate breach takes priority.
+      run.battle.intruderBreaches = 0
+      endPanel(run)
+      expect(dialog.innerHTML).not.toContain('突入马道')
     } finally {
       if (prevDoc === undefined) delete (globalThis as {document?: unknown}).document
       else (globalThis as {document?: unknown}).document = prevDoc
@@ -695,6 +700,20 @@ describe('M1-B 结构战术接入', () => {
     expect(rating.grade).toBe('S')
     expect(rating.points).toBeGreaterThanOrEqual(85)
 
+    // Stage-1 rewards unlock the same quick workshop on Stage 2; the later
+    // Stage-2 victory still takes the full 84-brick expansion path.
+    run.battle.result = 'won'
+    expect(run.choices).toEqual(['blaze_oil', 'mason_kit', 'repair'])
+    run.choose('mason_kit')
+    expect(run.stage).toBe(2)
+    const secondQuickShop = run.rebuild()
+    expect(secondQuickShop.quickFortify).toBe(true)
+    run.deploy(secondQuickShop)
+    run.battle.result = 'won'
+    const expansion = run.rebuild()
+    expect(expansion.quickFortify).toBe(false)
+    expect(expansion.wall.every(lane => lane.length === 7)).toBe(true)
+
     // 3. 3.5s pre-intrusion warning fires when a runner approaches a breach-risk lane.
     const b = new Battle(
       fullWall(),
@@ -715,6 +734,7 @@ describe('M1-B 结构战术接入', () => {
         {lane: 1, time: 0, progress: .85, kind: 'guard', offset: 1}
       ], 5, 0, perks, {template: 'overhang_trap', structuralMode: true})
       battle.tick({aim: 1})
+      expect(battle.getPreview({lane: 1, col: 2, row: 1}).clusters[0]?.minProgress).toBeLessThan(.6)
       for (const enemy of battle.enemies) enemy.stun = 1000
       expect(battle.pullBrick({lane: 1, col: 2, row: 1}, 1, 'player')).toBe(true)
       for (let i = 0; i < 30; i++) battle.tick({aim: 1})

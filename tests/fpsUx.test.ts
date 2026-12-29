@@ -6,7 +6,7 @@ import {TutorialDirector} from '../src/siege/coaching'
 import {fpsStages, stageTemplates} from '../src/siege/stages'
 import {removeBrickAt, syncWallFromStructure} from '../src/siege/structure'
 import {wallDepth, wallZ, floor, FORT_COLLIDERS, brickH} from '../src/siege/fps/fortress3d'
-import {FpsHud, minimapEnemyX, minimapEnemyY} from '../src/siege/fps/hud'
+import {FpsHud, minimapEnemyX, minimapEnemyY, preIntrusionLanes} from '../src/siege/fps/hud'
 import {FpsController} from '../src/siege/fps/fpsControls'
 import {CHARACTER_HALF_HEIGHT, CHARACTER_RADIUS, RapierWorld} from '../src/siege/physics/rapierWorld'
 import type {Wall} from '../src/siege/wall'
@@ -454,5 +454,56 @@ describe('FPS UX regressions & improvements', () => {
       expect(prize.desc).not.toContain('Space')
       expect(prize.desc).not.toContain('备用齐射')
     }
+  })
+
+  it('M4 boss HUD shows HP, phase labels and a live armor-crack countdown', () => {
+    const {doc, map} = makeFakeHudDocument()
+    const boss = makeFakeElement('div')
+    const parts = {
+      b: makeFakeElement('b'), strong: makeFakeElement('strong'), fill: makeFakeElement('i'),
+      phase: makeFakeElement('em'), crack: makeFakeElement('span')
+    }
+    boss.querySelector = ((selector: string) => ({
+      b: parts.b, strong: parts.strong, '.track i': parts.fill,
+      '.bossPhase': parts.phase, '.bossCrack': parts.crack
+    })[selector] ?? null) as never
+    map.set('#boss', boss)
+    const hud = new FpsHud(doc)
+    const battle = new Battle(fullWall(), [{lane: 1, time: 0, progress: .5, kind: 'king', offset: 0}], 5, 0, [], {structuralMode: true})
+    battle.tick({aim: 1})
+    hud.updateBoss(battle)
+    expect(boss.hidden).toBe(false)
+    expect(parts.phase.textContent).toBe('一阶段·举盾减伤')
+    expect(parts.strong.textContent).toBe('22 / 22')
+    battle.enemies[0]!.armorCrack = 151
+    battle.bossPhase2 = true
+    hud.updateBoss(battle)
+    expect(parts.phase.textContent).toBe('二阶段·狂暴破门')
+    expect(parts.crack.textContent).toBe('破甲 ×1.5 (2.5s)')
+    expect(parts.crack.hidden).toBe(false)
+    battle.enemies = []
+    hud.updateBoss(battle)
+    expect(boss.hidden).toBe(true)
+  })
+
+  it('M4 3.5s pre-intrusion warning marks the breach lane and minimap threat in red', () => {
+    const {doc, map} = makeFakeHudDocument()
+    const hud = new FpsHud(doc)
+    const battle = new Battle(fullWall(), [{lane: 2, time: 0, progress: .62, kind: 'runner', offset: 0}], 5, 0, [], {structuralMode: true})
+    for (let row = 0; row < 3; row++) removeBrickAt(battle.structure, {lane: 2, col: 2, row})
+    syncWallFromStructure(battle.wall, battle.structure)
+    battle.tick({aim: 2})
+    expect(preIntrusionLanes(battle)).toEqual([2])
+    hud.update(battle, {
+      hitType: 'none', aimLane: 0, aimDepth: 0, worldPoint: new T.Vector3(), distance: Infinity, withinReach: false
+    }, {
+      activeTool: 'prybar', locked: true, tacticalMode: false, slowMoEnergy: 1, slowMoActive: false, mode: 'playing', aimLane: 0
+    })
+    expect(map.get('#radar .mmField')!.innerHTML).toContain('breachAlert')
+    expect(map.get('#radar .mmThreats')!.innerHTML).toContain('破口快兵')
+    battle.enemies[0]!.progress = .44
+    expect(preIntrusionLanes(battle)).toEqual([])
+    battle.enemies[0]!.progress = .96
+    expect(preIntrusionLanes(battle)).toEqual([])
   })
 })
