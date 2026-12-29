@@ -8,7 +8,7 @@ config_version=5
 
 config/name="拆东墙 · 砖雨围城 (Godot 4)"
 config/description="Trapped Citadel Knight — Day/Night Masonry Siege & Wraith Summoning Action-Tactics"
-config/version="0.4.0-alpha"
+config/version="0.5.1"
 run/main_scene="res://scenes/world/citadel_test_stage.tscn"
 config/features=PackedStringArray("4.7", "Forward Plus")
 

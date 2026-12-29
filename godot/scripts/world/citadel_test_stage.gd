@@ -96,6 +96,13 @@ var dash_cooldown := 0.0
 var dash_direction := Vector3.FORWARD
 var pose_time := 0.0
 var aimed_lane := 1
+var observing := false
+var hold_lane := false
+var buffered := "--buffer" in OS.get_cmdline_user_args()
+var command_time := 0.0
+var command_clip: Animation
+var command_tracks: Dictionary[int, int] = {}
+var rig: Skeleton3D
 var mouse_aim := false
 var mouse_pos := Vector2.ZERO
 
@@ -118,7 +125,14 @@ var vortex_center := Vector3.ZERO
 var vortex_radius := 0.0
 var vortex_time := 0.0
 var impact_cd := 0.0
+var supplied := false
+var previews: Array[MeshInstance3D] = []
+var reports: Dictionary = {}
+var night_hits := 0
+var previous_result := ""
 var checkpoint_bricks := 0
+var checkpoint_guard := -1
+var checkpoint_wall: Array[int] = []
 var checkpoint_damage := 0.0
 var checkpoint_masonry := 0.0
 var checkpoint_traps: Array[Node3D] = []
@@ -151,6 +165,7 @@ func _ready() -> void:
 	add_child(foley_audio)
 	wall_structure.fortress = castle_root
 	add_child(wall_structure)
+	wall_structure.collapse_contact.connect(_record_contact)
 	wall_structure.lane_collapsed.connect(_on_collapse)
 	wall_structure.brick_impact_enemy.connect(_on_brick_hit)
 	_spawn_knight()
@@ -719,6 +734,17 @@ func _spawn_knight() -> void:
 	for child in knight_visual.find_children("*", "AnimationPlayer", true, false):
 		knight_player = child as AnimationPlayer
 		break
+	# Mix only command rotations over the locomotion pose. Keep the gait clock running.
+	rig = knight_visual.find_children("*", "Skeleton3D", true, false)[0]
+	command_clip = knight_player.get_animation(&"Command_Mark")
+	for i in command_clip.get_track_count():
+		if command_clip.track_get_type(i) == Animation.TYPE_ROTATION_3D:
+			var bone := command_clip.track_get_path(i).get_concatenated_subnames()
+			if bone.begins_with("UpperArm") or bone.begins_with("LowerArm") or bone.begins_with("Shoulder") or bone.begins_with("Hand") or bone in ["Spine", "Chest", "Neck", "Head"]:
+				command_tracks[i] = rig.find_bone(bone)
+	for gait in [&"Walk", &"Running_A", &"Idle"]:
+		knight_player.get_animation(gait).loop_mode = Animation.LOOP_LINEAR
+	knight_player.mixer_applied.connect(_blend_command)
 	_play_knight(&"Idle")
 	play_cam = Camera3D.new()
 	play_cam.fov = 56.0
@@ -738,21 +764,37 @@ func _summon_wraiths() -> void:
 	wraith_controller.throw_released.connect(_on_throw)
 	wraith_controller.vortex_cast.connect(_on_vortex)
 
+func _blend_command() -> void:
+	if command_time <= 0.0:
+		return
+	var t := command_clip.length - command_time
+	var weight := clampf(minf(t / 0.08, command_time / 0.12), 0.0, 1.0)
+	for track in command_tracks:
+		var bone := command_tracks[track]
+		var pose := rig.get_bone_pose_rotation(bone)
+		rig.set_bone_pose_rotation(bone, pose.slerp(command_clip.rotation_track_interpolate(track, t), weight))
+
 func _play_knight(clip: StringName, one_shot: bool = false) -> void:
 	if not knight_player or not knight_player.has_animation(clip):
 		return
+	if clip == &"Command_Mark":
+		if dash_time <= 0.0:
+			command_time = command_clip.length
+		return
 	if one_shot:
+		command_time = 0.0
 		pose_time = knight_player.get_animation(clip).length
 	elif pose_time > 0.0 or (knight_player.current_animation == clip and knight_player.is_playing()):
 		return
 	knight_player.play(clip, 0.09)
 
 func _move_knight(delta: float) -> void:
+	command_time = maxf(0.0, command_time - delta)
 	pose_time = maxf(0.0, pose_time - delta)
 	dash_time = maxf(0.0, dash_time - delta)
 	dash_cooldown = maxf(0.0, dash_cooldown - delta)
 	var stick := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
-	var direction := Vector3(stick.x, 0, stick.y)
+	var direction := Vector3(stick.x, 0, stick.y).rotated(Vector3.UP, play_cam.rotation.y)
 	var sprint := Input.is_action_pressed("dodge_sprint")
 	if Input.is_action_just_pressed("dodge_sprint") and dash_cooldown == 0.0 and knight_body.is_on_floor():
 		dash_direction = direction.normalized() if stick.length() > 0.1 else knight_visual.basis.z
@@ -763,14 +805,26 @@ func _move_knight(delta: float) -> void:
 	if dash_time > 0.0:
 		direction = dash_direction
 		speed = 14.5
-	knight_body.velocity.x = direction.x * speed
-	knight_body.velocity.z = direction.z * speed
+	var planar := Vector3(knight_body.velocity.x, 0, knight_body.velocity.z)
+	if direction.length_squared() > 0.01:
+		var target := atan2(direction.x, direction.z)
+		knight_visual.rotation.y = rotate_toward(knight_visual.rotation.y, target, delta * TAU * 3.0)
+		# Pivot before advancing backwards. Dashes always get their full impulse.
+		if dash_time <= 0.0 and knight_visual.basis.z.dot(direction) < -0.01:
+			planar = Vector3.ZERO
+			speed = 0.0
+	if buffered and dash_time <= 0.0:
+		var ramp := 0.08 if stick.length() > 0.1 else 0.06
+		planar = planar.move_toward(direction * speed, delta * speed / ramp)
+	else:
+		planar = direction * speed
+	knight_body.velocity.x = planar.x
+	knight_body.velocity.z = planar.z
 	knight_body.velocity.y = 0.0 if knight_body.is_on_floor() else knight_body.velocity.y - 18.0 * delta
 	knight_body.move_and_slide()
-	if direction.length_squared() > 0.01:
-		knight_visual.rotation.y = lerp_angle(knight_visual.rotation.y, atan2(direction.x, direction.z), 1.0 - exp(-15.0 * delta))
+	if knight_body.get_position_delta().slide(Vector3.UP).length_squared() > 0.00001:
 		_play_knight(&"Running_A" if sprint else &"Walk")
-		if absf(direction.x) > 0.05:
+		if absf(direction.x) > 0.05 and not hold_lane:
 			mouse_aim = false
 	else:
 		_play_knight(&"Idle")
@@ -783,6 +837,10 @@ func _recall() -> void:
 	knight_visual.rotation.y = PI
 	dash_time = 0.0
 	pose_time = 0.0
+	command_time = 0.0
+	_end_orbit()
+	play_cam.rotation_degrees = Vector3(-32, 0, 0)
+	hold_lane = false
 	mouse_aim = false
 	_set_lane(1)
 	_follow_camera(0.0, true)
@@ -793,13 +851,23 @@ func _follow_camera(delta: float, snap: bool = false) -> void:
 	camera_distance = lerpf(camera_distance, 10.5 if zoom_far else 7.6, spring)
 	var pivot := camera_anchor + Vector3.UP * 1.55
 	var desired := pivot + Vector3.UP * 1.2 + play_cam.basis.z * camera_distance
+	# The belfry roof has no collision. Clip foreground scenery too, without
+	# pushing the camera into the knight or changing the projection while aiming.
+	var near_plane := 0.1
+	if absf(camera_anchor.x) < 13.0 and camera_anchor.z < 23.0 and camera_anchor.z > 4.0:
+		near_plane = maxf(0.1, camera_distance - 3.4)
 	if not snap:
 		var query := PhysicsRayQueryParameters3D.create(pivot, desired, 1)
 		var obstruction := get_world_3d().direct_space_state.intersect_ray(query)
 		if not obstruction.is_empty():
-			var contact: Vector3 = obstruction["position"]
-			desired = contact.move_toward(pivot, 0.25)
+			if near_plane > 0.1:
+				near_plane = camera_distance - 1.65
+			else:
+				var contact: Vector3 = obstruction.position
+				desired = contact.move_toward(pivot, 0.25)
+	play_cam.near = near_plane
 	play_cam.global_position = desired
+	wall_structure.hide_obstructions(desired, camera_anchor + Vector3.UP * 0.9)
 	trauma = maxf(0.0, trauma - delta * 2.4)
 	var shake := trauma * trauma * 0.22
 	play_cam.h_offset = randf_range(-shake, shake)
@@ -818,6 +886,7 @@ func _impact(strength: float) -> void:
 	hit_stop = false
 
 func _exit_tree() -> void:
+	_end_orbit()
 	if hit_stop:
 		Engine.time_scale = 1.0
 
@@ -826,11 +895,13 @@ func _set_lane(lane: int) -> void:
 	wall_structure.set_highlighted_lane(aimed_lane)
 
 func _update_aim() -> void:
+	if observing or hold_lane:
+		return
 	var x := knight_body.global_position.x
 	if mouse_aim:
 		var origin := play_cam.project_ray_origin(mouse_pos)
 		var ray := play_cam.project_ray_normal(mouse_pos)
-		if ray.z < -0.01:
+		if absf(ray.z) > 0.01:
 			var distance := (WallContract.WALL_Z - origin.z) / ray.z
 			var point := origin + ray * distance
 			if point.y > WallContract.FLOOR_Y + WallContract.BRICK_HEIGHT * WallContract.DEFAULT_ROWS and ray.y < -0.01:
@@ -847,10 +918,34 @@ func _update_aim() -> void:
 func _foot(lane: int) -> Vector3:
 	return Vector3(WallContract.LANE_X[lane], 0.0, FOOT_Z)
 
+func _end_orbit() -> void:
+	if observing:
+		observing = false
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		hold_lane = true
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_end_orbit()
+
 func _unhandled_input(event: InputEvent) -> void:
 	if qa_mode:
 		return
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_MIDDLE:
+		if event.pressed and not defeated:
+			observing = true
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		else:
+			_end_orbit()
+		return
 	if event is InputEventMouseMotion:
+		if observing:
+			var angles := play_cam.rotation_degrees
+			angles.y = wrapf(angles.y - event.relative.x * 0.2, -180.0, 180.0)
+			angles.x = clampf(angles.x - event.relative.y * 0.16, -68.0, -8.0)
+			play_cam.rotation_degrees = angles
+			return
+		hold_lane = false
 		mouse_pos = event.position
 		mouse_aim = true
 		_update_aim()
@@ -864,8 +959,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		if key in [KEY_ENTER, KEY_KP_ENTER, KEY_R]:
 			_restart_night()
 		return
-	if event.is_action_pressed("camera_zoom_toggle"):
+	if key == KEY_X:
+		_end_orbit()
+		play_cam.rotation_degrees = Vector3(-32, 0, 0)
+		hold_lane = true
+	elif event.is_action_pressed("camera_zoom_toggle"):
 		zoom_far = not zoom_far
+	elif observing:
+		return
 	elif key == KEY_T and (day_night.current_phase == Phase.DAY_ROAM or OS.is_debug_build()):
 		_apply_lighting(lighting_mode + 1)
 	elif key == KEY_N:
@@ -873,7 +974,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("interact_prop"):
 		_interact(_closest_prop())
 	elif day_night.current_phase != Phase.LIBERATION_ENDING:
-		if event.is_action_pressed("repair_wall"):
+		if key == KEY_G or key == KEY_H:
+			if wraith_controller.support_enabled:
+				wraith_controller.stand_by(aimed_lane if key == KEY_G else -1)
+				hud.toast("驻守" + SiegeHUD.LANES[aimed_lane] if key == KEY_G else "亡魂已召回", 1.1)
+		elif event.is_action_pressed("repair_wall"):
 			var cost := wall_structure.rebuild_lane(aimed_lane, reserve_bricks)
 			reserve_bricks -= cost
 			if cost > 0:
@@ -894,12 +999,23 @@ func _order_pry() -> void:
 	elif wraith_controller.command_pry_collapse(aimed_lane):
 		_play_knight(&"Command_Mark", true)
 		foley_audio.play_pry()
+	else:
+		_busy_notice("撬墙")
+
+func _busy_notice(action: String) -> void:
+	var remaining := wraith_controller.busy_seconds()
+	if action == "投砖":
+		remaining = maxf(remaining, wraith_controller.throw_cooldown)
+	hud.toast("%s未接令 · 青魂忙碌，还需 %.2f 秒" % [action, remaining], 1.3)
 
 func _on_pry(lane: int) -> void:
 	if not defeated:
 		wall_structure.trigger_outer_collapse(lane)
 
 func _order_throw() -> void:
+	if not wall_structure.can_collapse_lane(aimed_lane):
+		hud.toast("此路无砖 · R 修墙，或靠近弩机按 E", 1.6)
+		return
 	var target := _foot(aimed_lane)
 	var nearest: EnemyAgent
 	for enemy in enemies:
@@ -915,16 +1031,19 @@ func _order_throw() -> void:
 		target.y += nearest.hit_height * 0.45
 	if wraith_controller.command_throw_brick(aimed_lane, target):
 		_play_knight(&"Command_Mark", true)
+	else:
+		_busy_notice("投砖")
 
 func _on_throw(origin: Vector3, target: Vector3) -> void:
-	if not defeated:
+	if not defeated and wall_structure.hurl_single_brick(origin, target, wraith_controller.throw_lane):
 		foley_audio.play_throw()
-		wall_structure.hurl_single_brick(origin, target)
 
 func _order_vortex() -> void:
 	if wraith_controller.command_cast_vortex(_foot(aimed_lane)):
 		_play_knight(&"Command_Mark", true)
 		foley_audio.play_spell()
+	else:
+		hud.toast("聚敌未接令 · 法师冷却 %.1f 秒" % wraith_controller.vortex_cooldown, 1.3)
 
 func _on_vortex(pos: Vector3, radius: float, duration: float) -> void:
 	vortex_center = pos
@@ -1055,6 +1174,7 @@ func _interact(prop: Node3D) -> void:
 			reserve_bricks += 8
 			hud.toast("「石可再砌，誓不可移。待第三夜尽，归途自开。」  储备砖 +8", 5.0)
 		Prop.CHEST, Prop.CACHE:
+			supplied = true
 			reserve_bricks += 12
 			trap_charges += 2
 			prop.hide()
@@ -1233,12 +1353,13 @@ func _on_phase(phase: DayNightCycle.Phase) -> void:
 	match phase:
 		Phase.DAY_ROAM:
 			_apply_lighting(0)
+			supplied = false
 			armed.clear()
 			_reset_traps()
 			for prop in props:
 				if props[prop] in [Prop.CHEST, Prop.CACHE]:
 					prop.show()
-			hud.toast("沿两侧阶梯下楼，从后门出城搜集补给  ·  按 N 迎战", 4.5)
+			hud.toast("找补给，布一处陷阱，再迎战", 4.5)
 		Phase.DUSK_WARNING:
 			phase_time = day_night.dusk_warning_duration
 			_apply_lighting(1)
@@ -1248,19 +1369,26 @@ func _on_phase(phase: DayNightCycle.Phase) -> void:
 			night += 1
 			_apply_lighting(2)
 			checkpoint_bricks = reserve_bricks
+			checkpoint_guard = wraith_controller.guard_lane
+			checkpoint_wall.clear()
+			for lane in 3:
+				checkpoint_wall.append(wall_structure.intact_count(lane))
 			checkpoint_damage = damage_total
 			checkpoint_masonry = damage_by_bricks
 			checkpoint_traps.assign(armed)
 			_start_night()
 		Phase.DAWN_REST:
+			wraith_controller.stand_by()
 			phase_time = 3.0
 			_apply_lighting(0)
+			previous_result = "守住第 %d 夜    外塌命中 %d 人次    城门 %d / 500" % [night, night_hits, ceili(gate_hp)]
 			wall_structure.rebuild_all_free()
 			gate_hp = GATE_MAX
 			reserve_bricks += 14
 			trap_charges += 2
 			hud.toast("守城成功  ·  城门已修复    储备砖 +14    陷阱 +2", 3.0)
 		Phase.LIBERATION_ENDING:
+			wraith_controller.stand_by()
 			_shatter_ring(barrier_body, Color("64eaff"))
 			_shatter_ring(outer_boundary_body, Color("ffcb6b"))
 			foley_audio.play_shield_shatter()
@@ -1272,6 +1400,10 @@ func _on_phase(phase: DayNightCycle.Phase) -> void:
 			hud.toast("胜 利    ◆    三夜已尽，山谷重获自由", 8.0)
 
 func _start_night() -> void:
+	night_hits = 0
+	previews.clear()
+	reports.clear()
+	previous_result = ""
 	defeated = false
 	gate_hp = GATE_MAX
 	king_defeated = false
@@ -1282,6 +1414,7 @@ func _start_night() -> void:
 	rank_index = 0
 	_recall()
 	_summon_wraiths()
+	wraith_controller.stand_by(checkpoint_guard)
 	match night:
 		1:
 			pending.assign(VANGUARD)
@@ -1304,7 +1437,7 @@ func _restart_night() -> void:
 	bleeding.clear()
 	for child in fx_root.get_children():
 		child.queue_free()
-	wall_structure.rebuild_all_free()
+	wall_structure.restore_counts(checkpoint_wall)
 	reserve_bricks = checkpoint_bricks
 	damage_total = checkpoint_damage
 	damage_by_bricks = checkpoint_masonry
@@ -1348,7 +1481,22 @@ func _on_shatter(agent: EnemyAgent) -> void:
 	_impact(1.0)
 	hud.toast("铁冠王重盾粉碎！破甲易伤 10 秒！", 2.8)
 
-func _on_collapse(_lane: int, _count: int, origin: Vector3) -> void:
+func _record_contact(batch: int, enemy_id: int) -> void:
+	if defeated or not reports.has(batch):
+		return
+	var report: Dictionary = reports[batch]
+	if not report.hits.has(enemy_id):
+		report.hits[enemy_id] = true
+		report.missed.erase(enemy_id)
+		night_hits += 1
+
+func _on_collapse(lane: int, count: int, origin: Vector3) -> void:
+	var missed := {}
+	for enemy in enemies:
+		if enemy.lane == lane:
+			missed[enemy.get_instance_id()] = true
+	reports[wall_structure.batch] = {"lane": lane, "count": count, "hits": {}, "missed": missed, "age": 0.0}
+
 	_spawn_collapse_vfx(origin)
 	foley_audio.play_collapse()
 	_impact(0.68)
@@ -1391,6 +1539,8 @@ func _on_gate_hit(amount: float, _pos: Vector3) -> void:
 	foley_audio.play_gate_hit()
 	if gate_hp <= 0.0:
 		defeated = true
+		wraith_controller.stand_by()
+		_end_orbit()
 		for enemy in enemies:
 			enemy.set_physics_process(false)
 		hud.clear_toast()
@@ -1411,6 +1561,7 @@ func _tick_campaign(delta: float) -> void:
 			if next_rank <= 0.0 and not pending.is_empty():
 				_spawn_rank()
 			_tick_fields(delta)
+			wraith_controller.assess(enemies, delta)
 			if enemies.is_empty() and pending.is_empty():
 				if night < 3:
 					day_night.set_phase(Phase.DAWN_REST)
@@ -1420,6 +1571,8 @@ func _tick_campaign(delta: float) -> void:
 func _physics_process(delta: float) -> void:
 	if defeated:
 		return
+	for report: Dictionary in reports.values():
+		report.age += delta
 	impact_cd = maxf(0.0, impact_cd - delta)
 	ballista_cd = maxf(0.0, ballista_cd - delta)
 	oil_cd = maxf(0.0, oil_cd - delta)
@@ -1436,8 +1589,82 @@ func _process(_delta: float) -> void:
 	for i in brazier_lights.size():
 		brazier_lights[i].light_energy = energy * (1.0 + 0.09 * sin(13.0 * time + i) + 0.05 * sin(23.0 * time - i))
 
+func _day_hint() -> String:
+	var p := knight_body.position
+	if supplied and not armed.is_empty():
+		return "补给已入库  ·  已布防 %d 处    [N] 迎战" % armed.size()
+	if absf(p.x) < 14.0 and p.z > 5.0 and p.z < 25.5:
+		return "从城墙下到庭院，走正中后门    按住中键回头看"
+	if p.z >= 25.5 and absf(p.x) < 17.5:
+		return "出门后沿外墙走到转角，再绕向城前"
+	var nearest: Node3D
+	for prop in props:
+		if not prop.visible or prop in armed:
+			continue
+		if supplied and props[prop] < Prop.CALTROPS:
+			continue
+		if not supplied and props[prop] not in [Prop.CHEST, Prop.CACHE]:
+			continue
+		if not nearest or prop.position.distance_squared_to(p) < nearest.position.distance_squared_to(p):
+			nearest = prop
+	if not nearest:
+		return "按 N 迎战"
+	if nearest.position.distance_to(p) <= 3.2:
+		return "已到达  ·  [E] " + PROMPTS[props[nearest]]
+	var local := (nearest.position - p).rotated(Vector3.UP, -play_cam.rotation.y)
+	var arrows := ["↑", "↗", "→", "↘", "↓", "↙", "←", "↖"]
+	var arrow: String = arrows[posmod(roundi(atan2(local.x, -local.z) * 4.0 / PI), 8)]
+	return "%s  %s  %.0f 米    靠近按 E" % [arrow, "陷阱" if supplied else "补给", local.length()]
+
+func _preview_drop() -> int:
+	# Estimate a footprint from the remaining rows, allowing for travel and wind-up.
+	var n := wall_structure.intact_count(aimed_lane)
+	var delay := wraith_controller.pry_delay(aimed_lane) + 0.95
+	var marked := 0
+	for enemy in enemies:
+		if enemy.lane != aimed_lane or n == 0:
+			continue
+		var travel := maxf(0, delay - maxf(enemy.pin_time, stunned.get(enemy, 0.0)))
+		var slowed := minf(travel, enemy.frost_timer)
+		var future := enemy.position.z + (travel - slowed + slowed * enemy.slow_factor) * enemy.speed
+		if enemy.pull_timer > 0.0 and vortex_time > delay:
+			future = enemy.pull_target.z
+		var front := -3.2 if n > 19 else (-1.5 if n > 13 else 0.0)
+		if future < front - enemy.hit_radius:
+			continue
+		if marked == previews.size():
+			previews.append(wraith_controller.make_mark(Color("ffc358"), 0.72))
+		var ring := previews[marked]
+		ring.global_position = enemy.position + Vector3.UP * 0.09
+		ring.show()
+		marked += 1
+	return marked
+
+func _feedback() -> String:
+	var phase := day_night.current_phase
+	for ring in previews:
+		if is_instance_valid(ring):
+			ring.hide()
+	if phase == Phase.DAY_ROAM:
+		return _day_hint()
+	if phase == Phase.DAWN_REST:
+		return previous_result
+	if phase == Phase.LIBERATION_ENDING:
+		return "第三夜    外塌命中 %d 人次    城门 %d / 500" % [night_hits, ceili(gate_hp)]
+	if phase != Phase.NIGHT_SIEGE:
+		return ""
+	var result := "本夜外塌命中 %d 人次" % night_hits
+	for i in range(wall_structure.batch, 0, -1):
+		if not reports.has(i):
+			break
+		var r: Dictionary = reports[i]
+		if r.age >= 1.6 or defeated:
+			result += "    上次%s %d 砖 · 命中 %d，漏过 %d" % [SiegeHUD.LANES[r.lane], r.count, r.hits.size(), r.missed.size()]
+			break
+	return result
+
 func _refresh_hud() -> void:
-	var title := "白昼探索 · 山谷布防"
+	var title := "白昼  ·  找补给，布一处陷阱，再迎战"
 	match day_night.current_phase:
 		Phase.DUSK_WARNING:
 			title = "黄昏预警 · %.1f 秒后召回" % phase_time
@@ -1449,7 +1676,9 @@ func _refresh_hud() -> void:
 			title = "终局解放 · 结界粉碎"
 	hud.update_status(title, gate_hp, GATE_MAX, enemies.size() + pending.size(), reserve_bricks,
 			trap_charges, _brick_share(), damage_total > 0.0)
+	hud.update_feedback(_feedback(), defeated)
 	hud.update_boss(iron_king)
+	hud.update_orders(wraith_controller, observing, day_night.current_phase == Phase.NIGHT_SIEGE)
 	var threat := ""
 	var lead_z := -INF
 	for enemy in enemies:
@@ -1457,8 +1686,8 @@ func _refresh_hud() -> void:
 			lead_z = maxf(lead_z, enemy.position.z)
 	if lead_z > -INF:
 		threat = "敌距城门 %.1f m" % (EnemyAgent.GATE_Z - lead_z)
-		if lead_z >= FOOT_Z - 2.0:
-			threat = "进入落砖区"
+		if not defeated and wall_structure.can_collapse_lane(aimed_lane):
+			threat += "    金圈预估 %d 人" % _preview_drop()
 	hud.update_actions(aimed_lane, wall_structure.intact_count(aimed_lane), threat,
 			wraith_controller.vortex_cooldown, _prompt(_closest_prop()), defeated)
 

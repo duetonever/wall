@@ -1,26 +1,70 @@
 # 拆东墙 · 砖雨围城
 
-城墙就是弹药。拆掉楔石让整垛城墙向外轰然坍塌，把盾阵与攻城器械压成齑粉。
+城墙就是弹药。投一块砖救门，还是等敌军聚齐再推倒整段城垛？白天出城取补给、布陷阱，夜里指挥亡魂，守住三夜。
 
-本项目当前采用 **同仓双轨架构**：
-- **Web 3D v0.3（现行可玩版 · `src/`）**：基于 Three.js + Rapier3D + Vite 的 3D 攻城四场战役（含 8 件 Blender Cycles 烘焙英雄模型、11 段 CC0 Foley 音效、三幕 60 秒心流关卡与两阶段铁冠王 Boss），可直接在浏览器或离线运行。
-- **Godot 4 v0.5 暗黑中世纪写实可玩版（Phase R1–R5 已落地 · `godot/`）**：面向 PC 桌面端高画质演进——基于 **Poly Haven / ambientCG 2K 真实摄影扫描 PBR + 昼/暮/夜真实 HDRI + SSIL/SSAO/体积雾 + Jolt Physics**，重构为 **二层前沿突堞错缝危墙（78 块复石模组 4.4 m 高空外塌）** 与 **7.5 头身写实骨骼角色/铁冠王攻城军团**，完整实现**白天出城漫游布防 ↔ 黄昏召回 ↔ 三夜攻城与两阶段铁冠王破盾战 ↔ 终局双结界粉碎**桌面可玩闭环（RTX 4060 1080p 稳态 71 FPS）。详阅 **[Godot 4 迁移方案与资产管线指南](docs/GODOT_MIGRATION.md)**。
+**[下载 Windows x64 试玩版 v0.5.1](https://github.com/duetonever/wall/releases/download/v0.5.1/Wall-v0.5.1-Windows-x64.zip)** · [更新说明与 SHA-256 校验文件](https://github.com/duetonever/wall/releases/tag/v0.5.1) · [在线玩 Web 四场战役](https://duetonever.github.io/wall/siege.html)
 
-[在线直玩 Web 版](https://duetonever.github.io/wall/siege.html) · **[下载 Web 四场试玩版](https://github.com/duetonever/wall/raw/refs/heads/main/play/siege.html)** · [Godot 4 迁移与建模文档](docs/GODOT_MIGRATION.md) · [Web 玩法与配方](docs/GUIDE.md) · [旧版五波守城](CLASSIC.md)
+## Windows 试玩版 v0.5.1
 
----
+完整解压 ZIP，双击 **Wall.exe**，将 **Wall.pck** 保留在同一目录。包内已包含 Godot 4.7.1，无需另装引擎或联网。建议使用支持 Vulkan 的显卡、键盘和带中键的鼠标。
 
-## Godot 4.7 写实化重制（Phase R1–R5）实机预览
+![白天站在中路城垛前，画面显示储备 28 份，墙砖 26 块，投后剩 25 块](docs/renders/v0.5.1/day.jpg)
 
-基于 **Blender 5.3.1（Cycles OptiX）+ Poly Haven/ambientCG CC0 扫描资产 + Godot 4.7.1（Forward+ / Jolt Physics）** 已完成全套环境、错缝复石城垛、7.5 头身骨骼角色与完整昼夜攻防闭环实机验收：
+### 第一夜怎么玩
 
-![Godot 4.7.1 实机：32° 第三人称玩法视角、写实 7.5 头身骑士与亡魂、二层错缝危墙与暗黑中世纪 HUD](docs/renders/godot_live/godot_03_knight_gameplay_cam.png)
+1. **找补给。** 按住中键拖动鼠标，回头看正中拱门。下到庭院，从后门出城，沿外墙绕到两侧。靠近箱子或砖堆按 E，获得 12 份储备和 2 份陷阱零件。
+2. **布陷阱。** 绕到城前，在进攻路线上按 E 布防。按 N 迎战，黄昏倒计时结束后自动回到城墙。
+3. **选路守门。** 鼠标指向左、中、右任一墙段。青魂会短暂牵制近门敌人，法师用紫圈标出聚集点。金圈表示预计会被外塌砸中的敌人，实际命中还会受移动和碰撞影响。
 
-![Godot 4.7.1 实机：铁冠王重盾粉碎弹飞、亡灵法师奥术聚怪阵与二阶段 Boss 战 HUD](docs/renders/godot_live/godot_06_boss_combat_hud.png)
+### 键鼠操作
 
-![Godot 4.7.1 + Jolt 实机：4.4 m 高空 26 块错缝石垛外塌砸向写实铁冠王与盾卫](docs/renders/godot_live/godot_04_jolt_collapse_live.png)
+| 输入 | 作用 |
+| --- | --- |
+| WASD · Shift | 随镜头方向移动。按 Shift 闪避，按住疾跑 |
+| 按住中键拖动 | 环视时锁定选路并暂停发令，松开后移动鼠标重新瞄准 |
+| X · C | X 回正镜头，C 切换远近 |
+| 右键 | 从所选墙段顶层取一块砖，出手才扣砖。空墙无法投掷 |
+| 左键或 F | 撬塌当前墙段，释放剩余墙砖 |
+| R | 用储备修墙，每份最多补四块砖 |
+| G · H | G 驻守当前路，H 召回。两者都可取消青魂尚未执行的命令 |
+| Q | 在当前路施放冰霜聚敌。等敌群进入落砖区再拆墙 |
+| E | 白天取物、布防，夜间在器械旁操作弩机或倾泻沸油 |
+| N · Enter | N 提前迎战。失守后按 Enter 重试，恢复入夜时的墙砖、储备和陷阱 |
 
-![Godot 4.7.1 实机：写实 7.5 头身骑士与亡魂小兵立于二层错缝城垛近景](docs/renders/godot_live/godot_05_parapet_closeup.png)
+**墙砖与储备分开计算。** 满墙 26 块，连投 10 次后剩 16 块，此时按 F 就落下 16 块。投砖不花储备，从空墙修到满墙需要 7 份储备。青魂忙碌时会提示未接令原因和剩余时间，等空闲后再下令。
+
+### 新版实机画面
+
+**回望后门**　左右两侧都能绕到城外。镜头转向后，W 仍朝画面前方走。
+
+![中键回望庭院和正中后门](docs/renders/v0.5.1/rear-gate.jpg)
+
+**首夜预警**　当前瞄准左路，右路已有敌人逼近城门。法师标出了中路的敌群。
+
+![首夜的金色命中预估、紫色聚集标记和右路预警](docs/renders/v0.5.1/warning.jpg)
+
+**拆墙复盘**　这次左路落下 26 块，命中 2 人，漏过 1 人。同一次外塌砸中同一敌人多次只计一人。
+
+![左墙外塌后显示命中和漏过人数](docs/renders/v0.5.1/collapse.jpg)
+
+**铁冠王重盾**　外塌命中可直接破盾，其他攻击累计达到 240 点减免前伤害也能破盾。上方显示当前进度。
+
+![第三夜重盾已累计 222 点伤害，距离破盾还差 18 点](docs/renders/v0.5.1/iron-king.jpg)
+
+<details>
+<summary>查看三夜通关画面和试玩路线</summary>
+
+这次回放前两天取西侧补给，在城前布好三处陷阱，第三天再多取一份东侧补给。夜间配合弩机、沸油和外塌，最后城门剩余 306 / 500。
+
+![三夜胜利，城门剩余 306 点，第三夜外塌命中 8 人次](docs/renders/v0.5.1/victory.jpg)
+
+</details>
+
+## Godot 开发与美术资源
+
+Windows 三夜守城位于 `godot/`，使用 Godot 4.7.1、Forward+ 和 Jolt Physics。Web 四场战役位于 `src/`，使用 Three.js、Rapier3D 和 Vite。两个版本的操作不同，以下按平台分别说明。
+
+[Godot 迁移与资产管线](docs/GODOT_MIGRATION.md) · [下载 Web 四场试玩版](https://github.com/duetonever/wall/raw/refs/heads/main/play/siege.html) · [Web 玩法与配方](docs/GUIDE.md) · [经典版说明](CLASSIC.md)
 
 ![Cycles 棚拍：Phase R4 全套 7 位写实 7.5 头身中世纪角色与铁冠王攻城军团](docs/renders/godot/realistic_characters_sheet.png)
 
@@ -76,7 +120,8 @@ npm run dev
 # 首次克隆拉取 Poly Haven / ambientCG CC0 2K 写实扫描包与 3 套昼/暮/夜 HDRI（仓库已忽略大体积第三方缓存）
 python scripts/assets/fetch_cc0_realistic.py
 
-# 启动 Godot 4.7.1 桌面可玩版（Forward+ / Jolt Physics）
+# 首次运行先导入资源，随后启动试玩
+& "Godot_v4.7.1-stable_win64_console.exe" --headless --path godot --import
 & "Godot_v4.7.1-stable_win64_console.exe" --path godot
 
 # Phase R1-R5 Blender 5.3.1 无头重建指令（按需增量重出）：
@@ -84,6 +129,14 @@ python scripts/assets/fetch_cc0_realistic.py
 & "E:\SteamLibrary\steamapps\common\Blender\blender.exe" --background --python-exit-code 1 --python scripts/blender/build_realistic_bricks.py
 & "E:\SteamLibrary\steamapps\common\Blender\blender.exe" --background --python-exit-code 1 --python scripts/blender/build_realistic_characters.py
 ```
+
+完成资源导入后，可在仓库根目录执行 12 项输入回归测试。测试失败时进程返回非零值。
+
+```powershell
+& "Godot_v4.7.1-stable_win64_console.exe" --headless --path godot --fixed-fps 60 --script ../tests/godot_feedback.gd
+```
+
+开发对照实验可在游戏启动命令的 `--` 后传入 `--buffer`（80 毫秒起步、60 毫秒制动）、`--free-throw`（墙段有砖时免扣砖）或 `--no-guard`（关闭驻守与主动支援）。正常试玩无需参数。
 
 角色、场景和音效开源许可与署名见 [资源与许可](CREDITS.md)。
 

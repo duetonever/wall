@@ -8,6 +8,7 @@ signal boss_shield_shattered(agent: EnemyAgent)
 signal boss_enraged(agent: EnemyAgent)
 
 const GROUP := &"siege_enemies"
+const SHIELD_LIMIT := 240.0
 const GATE_Z := 3.8
 const SPAWN_Z := -42.0
 const MODELS: Dictionary[String, PackedScene] = {
@@ -34,6 +35,7 @@ var shield_active := false
 var shield_stress := 0.0
 var armor_break_timer := 0.0
 var phase_2_triggered := false
+var pin_time := 0.0
 var frost_timer := 0.0
 var slow_factor := 1.0
 var pull_target := Vector3.ZERO
@@ -110,12 +112,13 @@ func _physics_process(delta: float) -> void:
 		if _flash_time <= 0.0:
 			_set_flash(false)
 
+	pin_time = maxf(0.0, pin_time - delta)
 	var pos := global_position
 	var step := speed * slow_factor * delta
 	if pull_timer > 0.0:
 		pos = pos.move_toward(pull_target, 7.5 * delta)
 		pull_timer = maxf(0.0, pull_timer - delta)
-	else:
+	elif pin_time <= 0.0:
 		pos = pos.move_toward(Vector3(_lane_x(), pos.y, GATE_Z), step)
 	pos += _knock_velocity * delta
 	pos.z = minf(pos.z, GATE_Z)
@@ -127,7 +130,7 @@ func _physics_process(delta: float) -> void:
 
 	if _pose_time > 0.0:
 		return
-	if pull_timer > 0.0:
+	if pull_timer > 0.0 or pin_time > 0.0:
 		_play(&"Idle_Combat")
 	elif pos.z < GATE_Z - 0.01:
 		_play(&"Running_A" if speed >= 3.0 or phase_2_triggered else &"Walk")
@@ -169,7 +172,7 @@ func apply_damage(raw_amount: float, source_kind: String, is_collapse: bool = fa
 		shield_stress += raw_amount
 		if not is_collapse:
 			damage *= 0.35
-		if is_collapse or shield_stress >= 240.0:
+		if is_collapse or shield_stress >= SHIELD_LIMIT:
 			_break_shield()
 	elif armor_break_timer > 0.0:
 		damage *= 1.6

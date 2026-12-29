@@ -3,6 +3,7 @@ extends Node3D
 
 ## EnemyAgent registers itself in the scene tree. The combat director can route
 ## brick_impact_enemy to apply_damage and credit the correct source for each kill.
+signal collapse_contact(batch: int, enemy_id: int)
 signal lane_collapsed(lane: int, brick_count: int, origin: Vector3)
 signal brick_impact_enemy(enemy: Node, damage: float, is_collapse: bool, impact_pos: Vector3, special_kind: String)
 signal special_brick_detonated(kind: String, world_pos: Vector3)
@@ -27,6 +28,7 @@ const BLAST_RADIUS := 2.6
 class Brick extends RigidBody3D:
 	var kind: String
 	var damage := 78.0
+	var batch := 0
 	var is_collapse := true
 	var previous: Vector3
 	var age := 0.0
@@ -40,6 +42,7 @@ class Bay:
 
 
 @export var fortress: Node3D
+var batch := 0
 var _bays: Array[Bay] = []
 var _active: Array[Brick] = []
 var _frame := Node3D.new()
@@ -81,6 +84,15 @@ func set_highlighted_lane(lane: int) -> void:
 	_frame.visible = can_collapse_lane(lane)
 	if _frame.visible:
 		_frame.global_position = _bays[lane].origin
+
+
+func hide_obstructions(camera: Vector3, focus: Vector3) -> void:
+	# Remove only frozen modules in the sight line. Their collisions stay active.
+	for bay in _bays:
+		for brick in bay.intact:
+			var p := brick.global_position
+			brick.visible = p.distance_squared_to(Geometry3D.get_closest_point_to_segment(p, camera, focus)) > 1.4
+	_frame.visible = can_collapse_lane(_highlighted) and camera.z > WallContract.WALL_Z
 
 
 func _slot_kind(lane: int, row: int, slot: Dictionary) -> String:
@@ -139,7 +151,7 @@ func _make_brick(kind: String, size: Vector3, center: Vector3, flip: bool) -> Br
 func rebuild_lane(lane: int, available_reserve: int) -> int:
 	if lane < 0 or lane >= _bays.size() or available_reserve <= 0:
 		return 0
-	# Only whole bays collapse, so an incomplete bay is always a bottom-up prefix.
+	# Throws pop the last slot. Partial repairs can always resume in row order.
 	var bay := _bays[lane]
 	var index := 0
 	var restored := 0
@@ -169,12 +181,22 @@ func rebuild_all_free() -> void:
 		rebuild_lane(lane, WallContract.DEFAULT_ROWS * (WallContract.DEFAULT_COLS + 1))
 
 
+func restore_counts(counts: Array[int]) -> void:
+	rebuild_all_free()
+	for lane in counts.size():
+		while intact_count(lane) > counts[lane]:
+			_bays[lane].intact.pop_back().queue_free()
+	set_highlighted_lane(_highlighted)
+
+
 func trigger_outer_collapse(lane: int) -> int:
 	if not can_collapse_lane(lane):
 		return 0
 	var bay := _bays[lane]
 	var count := bay.intact.size()
+	batch += 1
 	for brick in bay.intact:
+		brick.batch = batch
 		var offset := brick.global_position - bay.origin
 		var launch := Vector3(offset.x * 0.34, -0.65, -3.9 - offset.y * 1.55)
 		_activate(brick, launch, Vector3(-4.5, offset.x * 1.5, randf_range(-2.5, 2.5)))
@@ -187,7 +209,16 @@ func trigger_outer_collapse(lane: int) -> int:
 	return count
 
 
-func hurl_single_brick(origin: Vector3, target_pos: Vector3) -> RigidBody3D:
+func hurl_single_brick(origin: Vector3, target_pos: Vector3, lane: int) -> RigidBody3D:
+	if not can_collapse_lane(lane):
+		return null
+	# The thrown projectile retains the original 56 damage and trajectory.
+	# Special masonry only triggers on collapse. Take the cost at release.
+	if not "--free-throw" in OS.get_cmdline_user_args():
+		var spent: Brick = _bays[lane].intact.pop_back()
+		spent.hide()
+		spent.queue_free()
+		set_highlighted_lane(_highlighted)
 	var size := Vector3(WallContract.BAY_WIDTH / WallContract.DEFAULT_COLS,
 			WallContract.BRICK_HEIGHT, WallContract.WALL_DEPTH)
 	var brick := _make_brick("plain_1", size, origin, false)
@@ -208,6 +239,7 @@ func hurl_single_brick(origin: Vector3, target_pos: Vector3) -> RigidBody3D:
 
 
 func _activate(brick: Brick, velocity: Vector3, spin: Vector3) -> void:
+	brick.show()
 	brick.previous = brick.global_position
 	brick.freeze = false
 	brick.apply_central_impulse(velocity * brick.mass)
@@ -260,6 +292,8 @@ func _sweep(brick: Brick, enemies: Array[Node], pos: Vector3) -> void:
 
 func _hit(brick: Brick, enemy: EnemyAgent, pos: Vector3) -> void:
 	brick.hit_ids[enemy.get_instance_id()] = true
+	if brick.is_collapse:
+		collapse_contact.emit(brick.batch, enemy.get_instance_id())
 	if brick.kind == "ice_rune":
 		enemy.apply_slow(3.0)
 	var special := "" if brick.kind.begins_with("plain_") or brick.kind == "half" else brick.kind

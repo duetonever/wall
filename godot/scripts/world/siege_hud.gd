@@ -7,6 +7,7 @@ const IRON := Color("59626d")
 const BRASS := Color("a68955")
 const LANES: Array[String] = ["左路", "中路", "右路"]
 
+var _feedback: Label
 var _title: Label
 var _gate: ProgressBar
 var _gate_hp: Label
@@ -16,6 +17,7 @@ var _boss_panel: PanelContainer
 var _boss: ProgressBar
 var _boss_hp: Label
 var _badge: Label
+var _orders: Label
 var _lane: Label
 var _spell: Label
 var _prompt: Label
@@ -51,6 +53,7 @@ func _ready() -> void:
 	var stats := _row(header)
 	_resources = _label(stats, 16, IVORY)
 	_share = _label(stats, 16, GOLD)
+	_feedback = _label(header, 17, ICE)
 
 	_boss_panel = _panel(top, Color("a46749"))
 	var boss_box := _column(_boss_panel)
@@ -67,16 +70,18 @@ func _ready() -> void:
 	_prompt.hide()
 	_hotbar = _panel(bottom, IRON)
 	var actions := _column(_hotbar)
-	_lane = _label(actions, 16, GOLD)
+	_orders = _label(actions, 17, ICE)
+	_lane = _label(actions, 18, GOLD)
 	var keys := _row(actions)
-	_label(keys, 17, IVORY, "[LMB/F] 撬塌")
-	_label(keys, 17, IVORY, "[RMB] 抛砖")
+	_label(keys, 17, IVORY, "[左键/F] 撬塌")
+	_label(keys, 17, IVORY, "[右键] 取墙砖 ×1")
 	_spell = _label(keys, 17, ICE)
 	_label(keys, 17, IVORY, "[R] 修砌")
 	_label(keys, 17, IVORY, "[E] 交互/布防")
-	_label(keys, 17, IVORY, "[C] 视角")
+	_label(keys, 17, IVORY, "[C] 远近")
 	_label(keys, 17, IVORY, "[N] 迎战入夜")
 
+	_label(actions, 16, ICE, "按住中键环视并锁路    [X] 回正    WASD 随镜头移动    Shift 闪避")
 	_notice = _panel(_stack(root, Control.PRESET_CENTER, -48), BRASS)
 	_message = _label(_notice, 23, GOLD)
 	_notice.hide()
@@ -183,13 +188,39 @@ func update_boss(king: EnemyAgent) -> void:
 	_boss.max_value = king.max_hp
 	_boss.value = king.hp
 	_boss_hp.text = "%d / %d" % [ceili(king.hp), int(king.max_hp)]
-	var status := "[铁冠重盾 · 需外塌破甲]" if king.shield_active else "[重盾已碎]"
+	var status := "[外塌命中即破盾，或累计原始伤害 %d / %d]" % [int(king.shield_stress), int(EnemyAgent.SHIELD_LIMIT)] if king.shield_active else "[重盾已碎]"
 	if king.armor_break_timer > 0.0:
 		status = "[破甲易伤 1.6x!  %ds]" % ceili(king.armor_break_timer)
 	if king.phase_2_triggered:
 		status = "[二阶段狂暴] " + status
 	_badge.text = status
 	_badge.add_theme_color_override("font_color", GOLD if king.shield_active else Color("ff9982"))
+
+
+func update_feedback(caption: String, defeated: bool) -> void:
+	_feedback.visible = not caption.is_empty()
+	_feedback.text = caption
+	if defeated:
+		_feedback.add_theme_color_override("font_color", GOLD)
+	else:
+		_feedback.add_theme_color_override("font_color", ICE)
+
+
+func update_orders(w: WraithController, observing: bool, combat: bool) -> void:
+	if observing:
+		_orders.text = "环视中 · 已锁路，松开中键后移动鼠标重新瞄准"
+		return
+	var status := "随行" if w.guard_lane < 0 else "驻守" + LANES[w.guard_lane]
+	if w.busy_seconds() > 0:
+		var action := "投砖" + LANES[w.throw_lane] if w._order == w.Order.THROW else "撬墙" + LANES[w._pry_lane]
+		status += "  ·  青魂%s %.1f 秒" % [action, w.busy_seconds()]
+	elif combat and w.pin_mark.visible:
+		status += "  ·  青魂牵制中"
+	if combat and w.warning_lane >= 0:
+		status += "     预警 · %s逼近城门" % LANES[w.warning_lane]
+	if combat and w.cluster_lane >= 0:
+		status += "     法师标记 %s聚集 ×%d" % [LANES[w.cluster_lane], w.cluster_size]
+	_orders.text = "[G] 驻守   [H] 召回    ·    " + status if w.support_enabled else status
 
 
 func update_actions(lane: int, intact: int, threat: String, cooldown: float,
@@ -204,6 +235,10 @@ func update_actions(lane: int, intact: int, threat: String, cooldown: float,
 	_prompt.visible = not defeated and not prompt.is_empty()
 	_prompt.text = prompt
 	_lane.text = "◆  %s    城垛 %d / 26" % [LANES[lane], intact]
+	if intact == 0:
+		_lane.text += "    无砖 · 可用弩机"
+	elif "--free-throw" not in OS.get_cmdline_user_args():
+		_lane.text += "    投后剩 %d 块" % (intact - 1)
 	if not threat.is_empty():
 		_lane.text += "    ·    " + threat
 	_spell.text = "[Q] 冰霜聚怪" + (" (%ds)" % ceili(cooldown) if cooldown > 0.0 else "")

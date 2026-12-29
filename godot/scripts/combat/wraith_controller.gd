@@ -29,6 +29,17 @@ var _players: Dictionary[Node3D, AnimationPlayer] = {}
 var _order := Order.FOLLOW
 var _pry_lane := 0
 var _pry_time := 0.0
+var guard_lane := -1
+var support_enabled := "--no-guard" not in OS.get_cmdline_user_args()
+var pinned: EnemyAgent
+var intercept_cd := 0.0
+var intercepts := 0
+var warning_lane := -1
+var cluster_lane := -1
+var cluster_size := 0
+var cluster_mark: MeshInstance3D
+var pin_mark: MeshInstance3D
+var throw_lane := -1
 var _throw_target: Vector3
 var _throw_pending := false
 var _cast_time := 0.0
@@ -37,6 +48,8 @@ var _cast_time := 0.0
 func _ready() -> void:
 	if not knight_body:
 		knight_body = get_parent().find_child("KnightWarden", true, false) as Node3D
+	cluster_mark = make_mark(VIOLET, 1.6)
+	pin_mark = make_mark(CYAN, 0.95)
 	minion = _summon(MINION, CYAN, 1.85)
 	necromancer = _summon(NECROMANCER, VIOLET, -2.1)
 
@@ -63,6 +76,76 @@ func _play(actor: Node3D, clip: StringName) -> void:
 		player.play(clip, 0.1)
 
 
+func make_mark(tint: Color, radius: float) -> MeshInstance3D:
+	var ring := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.outer_radius = radius
+	torus.inner_radius = radius - 0.10
+	# A tactical marker must remain readable behind the parapet.
+	var material := _glow(tint)
+	material.no_depth_test = true
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.render_priority = 4
+	torus.material = material
+	ring.mesh = torus
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(ring)
+	ring.hide()
+	return ring
+
+
+func stand_by(lane: int = -1) -> void:
+	guard_lane = lane
+	_order = Order.FOLLOW
+	_throw_pending = false
+	_pry_time = 0.0
+	if is_instance_valid(pinned):
+		pinned.pin_time = 0.0
+	pinned = null
+	pin_mark.hide()
+
+
+func assess(enemies: Array[EnemyAgent], delta: float) -> void:
+	if not support_enabled:
+		return
+	intercept_cd = maxf(0.0, intercept_cd - delta)
+	warning_lane = -1
+	cluster_lane = -1
+	cluster_size = 0
+	cluster_mark.hide()
+	pin_mark.hide()
+	var lead := -INF
+	var closest: EnemyAgent
+	for e in enemies:
+		if guard_lane >= 0 and e.lane != guard_lane:
+			continue
+		if e.position.z > lead:
+			lead = e.position.z
+			closest = e
+		var count := 0
+		var center := Vector3.ZERO
+		for other in enemies:
+			if other.lane == e.lane and absf(other.position.z - e.position.z) <= VORTEX_RADIUS:
+				center += other.position
+				count += 1
+		if count >= 2 and count > cluster_size:
+			cluster_size = count
+			cluster_lane = e.lane
+			cluster_mark.global_position = center / count + Vector3.UP * 0.12
+			cluster_mark.show()
+	if closest and lead >= EnemyAgent.GATE_Z - 14.0:
+		warning_lane = closest.lane
+	if _order == Order.FOLLOW and closest and intercept_cd <= 0.0 and lead >= EnemyAgent.GATE_Z - 2.5:
+		pinned = closest
+		pinned.pin_time = 1.25
+		intercepts += 1
+		intercept_cd = 5.0
+		_sparks(pinned.position, false)
+	if is_instance_valid(pinned) and pinned.pin_time > 0.0 and pinned.hp > 0.0:
+		pin_mark.global_position = pinned.position + Vector3.UP * 0.1
+		pin_mark.show()
+
+
 func _formation(offset: float) -> Vector3:
 	var anchor := Vector3(0.0, DECK_Y, 8.95)
 	if is_instance_valid(knight_body):
@@ -72,6 +155,10 @@ func _formation(offset: float) -> Vector3:
 
 func _follow(actor: Node3D, offset: float, delta: float) -> void:
 	var destination := _formation(offset)
+	if guard_lane >= 0:
+		destination = Vector3(WallContract.LANE_X[guard_lane] + offset * 0.52, DECK_Y, 7.9)
+	if actor == minion and pin_mark.visible:
+		destination = Vector3(pin_mark.position.x, DECK_Y, PRY_Z)
 	var direction := destination - actor.global_position
 	if direction.length_squared() > 0.04:
 		var step := 1.0 - exp(-6.5 * delta)
@@ -88,6 +175,22 @@ func _face(actor: Node3D, target: Vector3) -> void:
 	actor.rotation.y = atan2(direction.x, direction.z)
 
 
+func pry_delay(lane: int) -> float:
+	var point := Vector3(WallContract.LANE_X[lane], DECK_Y, PRY_Z)
+	return minion.global_position.distance_to(point) / 11.5 + 0.4
+
+
+func busy_seconds() -> float:
+	match _order:
+		Order.SPRINT:
+			return pry_delay(_pry_lane)
+		Order.PRY:
+			return _pry_time
+		Order.THROW:
+			return throw_cooldown
+	return 0.0
+
+
 func command_pry_collapse(lane: int) -> bool:
 	if not minion or _order != Order.FOLLOW or lane < 0 or lane >= WallContract.LANE_X.size():
 		return false
@@ -101,6 +204,7 @@ func command_throw_brick(lane: int, target_pos: Vector3) -> bool:
 		return false
 	if lane < 0 or lane >= WallContract.LANE_X.size():
 		return false
+	throw_lane = lane
 	throw_cooldown = THROW_COOLDOWN
 	_order = Order.THROW
 	_throw_pending = true
@@ -138,7 +242,7 @@ func _physics_process(delta: float) -> void:
 			_play(minion, &"Running_A")
 			if minion.global_position.is_equal_approx(destination):
 				minion.rotation.y = PI
-				_play(minion, &"Pry_Loop")
+				_play(minion, &"Pry")
 				_pry_time = 0.40
 				_order = Order.PRY
 		Order.PRY:
