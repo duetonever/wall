@@ -17,6 +17,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import tactical_props_geo as geo
 from foreground_cloth import actor
+import foreground_props
 
 ROOT = HERE.parents[1]
 ASSETS = ROOT / 'godot/assets'
@@ -207,6 +208,19 @@ def save(path,pixels):
 
 # Scan, sRGB midtone, roughness, metal, repeat in metres, relief in metres.
 LOOK = {
+    'ashlar':('lichen_rock',(102,100,96),.84,0,1.12,.018),
+    'ivory':('cliff_side',(124,113,91),.74,0,.78,.006),
+    'slate':('cliff_side',(85,83,80),.8,0,.64,.012),
+    'pewter':('metal_plate_02',(103,105,105),.59,.71,.46,.002),
+    'brass':('metal_plate_02',(133,99,57),.48,.68,.54,.002),
+    'walnut':('dark_wooden_planks',(90,65,48),.67,0,1.58,.006),
+    'oak':('dark_wooden_planks',(127,94,66),.62,0,1.32,.006),
+    'cordage':('rough_linen',(127,108,83),.83,0,.34,.001),
+    'wine':('poly_wool_herringbone',(99,42,45),.82,0,.63,.001),
+    'pitchglow':('rust_coarse_01',(43,29,21),.2,.03,.53,.001),
+    'rust':('rust_coarse_01',(65,37,27),.54,.09,.51,.002),
+    'amberglass':('rust_coarse_01',(92,48,22),.26,.05,.48,.001),
+    'ember':('rust_coarse_01',(110,56,24),.35,.05,.44,.001),
     'steel':('metal_plate_02',(142,151,156),.34,.85,.54,.002),
     'steel_bright':('metal_plate_02',(180,184,183),.24,.92,.51,.001),
     'dark_iron':('metal_plate_02',(79,84,92),.52,.8,.46,.003),
@@ -377,6 +391,18 @@ def compose(folder,keys,fields,normal,ao):
                 r += .09*mud
             col *= 1-.18*occluded
             col += up*occluded*.055
+            if folder.name=='castle_oil_cauldron' and key in ('forged','bronze','brass','pewter'):
+                # Charred underside and irregular wet tracks down the painted outer shell.
+                radius = np.linalg.norm(p[:,:2],axis=1)[:,None]
+                inside = np.clip((.55-radius)*24,0,1)
+                scorch = inside*np.clip((.9-p[:,2,None])*2,0,1)
+                stain = np.clip((oxide[:,0,None]-.35)*3.5,0,1)
+                spill = np.clip((.21-abs(p[:,0,None]))*7,0,1)*np.clip((p[:,2,None]-.63)*2,0,1)
+                spill *= stain*np.clip(-p[:,1,None]*4,0,1)
+                col *= (1-.64*scorch)*(1-.69*spill)
+                metallic *= (1-.91*scorch)*(1-.92*spill)
+                r = r*(1-scorch)+.89*scorch
+                r = r*(1-spill)+.21*spill
             rgb[at] = col
             orm[at] = np.hstack([occ*(.86+.14*surface[:,0,None]),np.clip(r,.17,.96),metallic])
             if key in ('jade','pearl','glow_cyan','glow_violet','ember'):
@@ -469,8 +495,13 @@ def export(path,low,maps):
     unique,indices = np.unique(data,axis=0,return_inverse=True)
     ids = unique[:,0].astype(int)
     assert len(unique)<65536
-    attrs = dict(POSITION=acc(yup(array(m.vertices,'co',3)[ids]),bounds=True),
-                 NORMAL=acc(unique[:,3:6]),TEXCOORD_0=acc(unique[:,1:3]),TANGENT=acc(unique[:,6:]))
+    xyz = yup(array(m.vertices,'co',3)[ids])
+    chunks = foreground_props.parts(doc,low,ids,indices,xyz) if path.stem in geo.JOINTS else [
+        (doc['meshes'][0],slice(None),indices,xyz)]
+    for mesh,sel,faces,coords in chunks:
+        attrs = dict(POSITION=acc(coords,bounds=True),NORMAL=acc(unique[sel,3:6]),
+                     TEXCOORD_0=acc(unique[sel,1:3]),TANGENT=acc(unique[sel,6:]))
+        mesh['primitives'] = [dict(attributes=attrs,indices=acc(faces.reshape(-1,1),5123),material=0)]
     if doc.get('skins'):
         names = [doc['nodes'][i]['name'] for i in doc['skins'][0]['joints']]
         joints = np.zeros((len(m.vertices),4),np.uint8)
@@ -481,8 +512,6 @@ def export(path,low,maps):
                 weights[v.index,i] = g.weight
         assert weights[ids].sum(1).min()>.001
         attrs.update(JOINTS_0=acc(joints[ids],5121),WEIGHTS_0=acc(weights[ids]/weights[ids].sum(1)[:,None]))
-    assert len(doc['meshes'])==1
-    doc['meshes'][0]['primitives'] = [dict(attributes=attrs,indices=acc(indices.reshape(-1,1),5123),material=0)]
     for key,img in maps.items():
         buf = io.BytesIO()
         png = key=='Emission'
@@ -514,8 +543,11 @@ def build(name, reuse):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     folder = CACHE/name
     folder.mkdir(parents=True,exist_ok=True)
-    low = brazier() if name==BRAZIER else actor(name,LOOK)
-    path = ASSETS/('props' if name==BRAZIER else 'characters')/(name+'.glb')
+    if name in geo.JOINTS:
+        low = foreground_props.prop(name)
+    else:
+        low = brazier() if name==BRAZIER else actor(name,LOOK)
+    path = ASSETS/('props' if name in geo.PROPS else 'characters')/(name+'.glb')
     keys = [mat.name for mat in low.data.materials]
     print('Low',name,len(low.data.polygons),keys,flush=True)
     fields = raster(low.data,folder)

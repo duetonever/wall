@@ -46,3 +46,14 @@ godot --path godot
 | [wraith_necromancer](renders/foreground/wraith_necromancer.jpg) | 23,614 → 19,200 | 8 → 1 | 5,726,540 | 331,046 | 52.91% | 430 |
 
 三件从 11,851,640 增至 16,872,512 字节。重排后 2K 像素中心重叠均为 0，不代表无限精度的 UV 无交叠证明。赋权按原 R4 源网格生成，减面后重归一化。逐项比对基线节点、逆绑定矩阵及 15 条动画的输入输出数组。执行 godot --headless --path godot --script ../tests/godot_foreground.gd，逐人验证导入的单表面、贴图、23 骨骼和全部动作采样，Pry_Loop 经 Godot 导入为控制器实际调用的 Pry。需要人工复核法师腰带穿披风、骑士剑鞘附近的局部暗点和远距离贴图闪烁。
+
+### 有枢轴的两件道具
+
+复现用 family=props。使用原 R4 前的虚构外形和层级，缩窄方形饰件倒角，减面后统一烘焙，按已有枢轴拆回局部空间。木材为 [Poly Haven dark_wooden_planks](https://polyhaven.com/a/dark_wooden_planks) 调色，未验证特定树种。石座、金属、织物和油渍使用上文同一组扫描。仅处理既有视觉表现。
+
+| 对照 | 三角面 | 材质 | 新字节数 | 高模顶点 | UV 覆盖 | 投射回退 |
+|---|---:|---:|---:|---:|---:|---:|
+| [castle_oil_cauldron](renders/foreground/castle_oil_cauldron.jpg) | 24,676 → 13,700 | 4 → 1 | 6,995,560 | 193,200 | 43.30% | 7,895 |
+| [castle_ballista_turret](renders/foreground/castle_ballista_turret.jpg) | 33,644 → 13,700 | 1 → 1 | 6,529,448 | 315,688 | 56.74% | 148,975 |
+
+两件在像素中心均未检测到 UV 重叠。后者回退约 6.26%，集中于相邻金属饰件和木片，仍有平坦宏观法线区域。各件使用一个共享材质，但活动子网格仍分别提交。游戏入口获取的 YawPivot、PitchPivot、BoltNode 和 CauldronPivot 均保留。Godot 4.7 完成导入后运行六件资源测试通过，逐件检查 GLB 旧节点层级与变换，导入后道具分别为 2 和 4 个可见网格。

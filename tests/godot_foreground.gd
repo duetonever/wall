@@ -41,4 +41,30 @@ func run() -> void:
 				check(skeleton.get_bone_global_pose(bone).is_finite(), id + " pose " + clip)
 		print(id, " sampled ", CLIPS[id].size(), " animations with ", skeleton.get_bone_count(), " bones")
 		actor.free()
+	var props := {
+		"castle_ballista_turret": ["YawPivot", "PitchPivot", "BoltNode"],
+		"castle_oil_cauldron": ["CauldronPivot"],
+		"wraith_summon_brazier": [],
+	}
+	for id in props:
+		var prop := (load("res://assets/props/%s.glb" % id) as PackedScene).instantiate()
+		root.add_child(prop)
+		var parent := prop
+		for pivot in props[id]:
+			var part := parent.find_child(pivot, true, false)
+			check(part is MeshInstance3D, id + " missing " + pivot)
+			if part == null:
+				break
+			parent = part
+		var meshes := prop.find_children("*", "MeshInstance3D", true, false)
+		if prop is MeshInstance3D:
+			meshes.append(prop)
+		check(meshes.size() == props[id].size()+1, id + " mesh count")
+		for node in meshes:
+			var model := node as MeshInstance3D
+			check(model.mesh.get_surface_count() == 1, id + " surface")
+			var mat := model.mesh.surface_get_material(0) as BaseMaterial3D
+			check(mat.albedo_texture != null and mat.normal_enabled, id + " PBR")
+		print(id, " checked ", meshes.size(), " meshes and ", props[id].size(), " pivots")
+		prop.free()
 	quit(1 if failed else 0)
