@@ -1,0 +1,36 @@
+# 城垛前景重制
+
+以 e42ed22 为基线。Blender 4.3.2 后台 CPU Cycles，Python 需有 NumPy、SciPy 和 Pillow。Godot 4.7 官方 Linux 版。旧脚本仍能复原旧版，直接运行旧全量导出会覆盖新版。新工具仅在 .cache/foreground 暂存，审核通过后才复制 GLB。
+
+## 复现单件
+
+在仓库根目录执行。对照需要保留基线提交，浅克隆请先取回该提交。
+
+```sh
+python3 scripts/assets/fetch_cc0_realistic.py
+name=wraith_summon_brazier
+family=props
+folder=.cache/foreground/$name
+mkdir -p "$folder"
+git show e42ed22:godot/assets/$family/$name.glb > "$folder/baseline.glb"
+blender -b --factory-startup --python-exit-code 1 -P scripts/blender/build_foreground.py -- "$name"
+python3 scripts/assets/check_foreground.py "$name"
+blender -b --factory-startup --python-exit-code 1 -P scripts/blender/compare_foreground.py -- "$name"
+# 检查 docs/renders/foreground 下同机位、同灯光、旧左新右的实物 GLB 对照，再替换。
+cp "$folder/$name.glb" "godot/assets/$family/"
+godot --headless --path godot --import
+godot --headless --path godot --fixed-fps 60 --quit-after 16
+godot --path godot
+```
+
+## 来源与烘焙
+
+- 沿用仓库 [CC0 清单](../CREDITS.md)。作者页和授权见 [Poly Haven CC0](https://polyhaven.com/license)。火盆使用 [金属](https://polyhaven.com/a/metal_plate_02)、[锈层](https://polyhaven.com/a/rust_coarse_01)、[地衣岩](https://polyhaven.com/a/lichen_rock) 和 [崖壁](https://polyhaven.com/a/cliff_side)。碎炭和魂晶由岩石扫描再着色。石座没有独立玄武岩扫描。
+- 新增 [人字毛织物](https://polyhaven.com/a/poly_wool_herringbone)、[粗亚麻](https://polyhaven.com/a/rough_linen)、[褐皮革](https://polyhaven.com/a/brown_leather) 至同一下载器和本地清单。原扫描仍由 git 忽略。
+- 高模在低模坐标系倒角、细分，用实拍位移起伏。Cycles 以 3.2 mm 投射外扩、9 mm 射线限制输出切线法线、12 采样 AO。实际输出在单件缓存目录的 cage_NORMAL 和 cage_AO。UV 栅格化另存材质 ID、归一化高度、向上分量和带符号二面角近似曲率。后两张由低模计算。磨白、积尘与下摆污泥由这些遮罩控制。Mikk 切线、法线、UV 一起转换至 glTF。扫描颜色和粗糙度依照片调制，未做测光仪校准。
+- 每件共用一组 2048² BaseColor、Normal、ORM 和 Emission。前三张以 4:4:4 JPEG 压缩，发光遮罩为 PNG。中间无损图仅留缓存。投射失效或背面像素回退到平坦宏观法线和无遮挡，再叠扫描细节。窄边需要检查低 mip 串色。
+- 对照图是从 GLB 重导入 Blender 的 8 采样棚拍，有采样噪点。未模拟 Godot 的屏幕特效和角色叠加材质。
+
+## 检查记录
+
+[双火盆单体](renders/foreground/wraith_summon_brazier.jpg) 从 20,696 三角面、4 材质、10,879,380 字节变为 9,780 三角面、1 材质、7,188,000 字节。外包尺寸 1.10 × 1.65 × 1.10 m，底中心为原点。高模 194,192 顶点。UV 覆盖 63.83%，像素中心重叠数 0，投射回退 30,441 像素，约占覆盖区 1.14%。较细的金属圈近看仍有硬边，魂晶保留棱面。
