@@ -2,11 +2,11 @@
 
 城墙就是弹药。投一块砖救门，还是等敌军聚齐再推倒整段城垛？白天出城取补给、布陷阱，夜里指挥亡魂，守住三夜。
 
-**[下载 Windows x64 试玩版 v0.5.1](https://github.com/duetonever/wall/releases/download/v0.5.1/Wall-v0.5.1-Windows-x64.zip)** · [更新说明与 SHA-256 校验文件](https://github.com/duetonever/wall/releases/tag/v0.5.1) · [在线玩 Web 四场战役](https://duetonever.github.io/wall/siege.html)
+**Godot v0.5.1 目前仅供本机试玩，未提供 Windows 公开下载。**
 
-## Windows 试玩版 v0.5.1
+## Windows 本机试玩 v0.5.1
 
-完整解压 ZIP，双击 **Wall.exe**，将 **Wall.pck** 保留在同一目录。包内已包含 Godot 4.7.1，无需另装引擎或联网。建议使用支持 Vulkan 的显卡、键盘和带中键的鼠标。
+在本机试玩目录中双击 **Wall.exe**，将 **Wall.pck** 保留在同一目录。无需另装引擎或联网。建议使用支持 Vulkan 的显卡、键盘和带中键的鼠标。
 
 ![白天站在中路城垛前，画面显示储备 28 份，墙砖 26 块，投后剩 25 块](docs/renders/v0.5.1/day.jpg)
 
@@ -64,7 +64,7 @@
 
 Windows 三夜守城位于 `godot/`，使用 Godot 4.7.1、Forward+ 和 Jolt Physics。Web 四场战役位于 `src/`，使用 Three.js、Rapier3D 和 Vite。两个版本的操作不同，以下按平台分别说明。
 
-[Godot 迁移与资产管线](docs/GODOT_MIGRATION.md) · [下载 Web 四场试玩版](https://github.com/duetonever/wall/raw/refs/heads/main/play/siege.html) · [Web 玩法与配方](docs/GUIDE.md) · [经典版说明](CLASSIC.md)
+[Godot 迁移与资产管线](docs/GODOT_MIGRATION.md) · [在线玩 Web 四场战役](https://duetonever.github.io/wall/siege.html) · [下载 Web 四场试玩版](https://github.com/duetonever/wall/raw/refs/heads/main/play/siege.html) · [Web 玩法与配方](docs/GUIDE.md) · [经典版说明](CLASSIC.md)
 
 ![Cycles 棚拍：Phase R4 全套 7 位写实 7.5 头身中世纪角色与铁冠王攻城军团](docs/renders/godot/realistic_characters_sheet.png)
 
