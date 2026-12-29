@@ -54,9 +54,9 @@
     </div>
     <div id="field">
       <canvas id="world" aria-label="三路城堡与来敌"></canvas>
-      <canvas id="marks" aria-label="左键撬砖或连投，右键或 F 发射缺口重武，Space 备用齐射"></canvas>
+      <canvas id="marks" aria-label="左键撬砖或清内鬼，右键或 F 发射缺口重武"></canvas>
       <div id="lanes"></div>
-      <div id="boss" hidden><svg><use href="#crown"/></svg><b>铁冠王</b><div class="track"><i></i></div><strong></strong></div>
+      <div id="boss" hidden><svg><use href="#crown"/></svg><b>铁冠王</b><em class="bossPhase" hidden>一阶段·举盾减伤</em><div class="track"><i></i></div><strong></strong><span class="bossCrack" hidden>破甲 ×1.5</span></div>
       <div id="boot"><svg><use href="#keep"/></svg><span>正在砌墙…</span></div>
       <div id="radar" aria-label="三路战术小地图">
         <header><span>三路战术图 · M</span></header>
@@ -76,7 +76,7 @@
       <div id="coachBanner" role="status" hidden><span class="coachText"></span><button type="button" id="coachSkip" aria-label="关闭引导">×</button></div>
       <div id="tacticalBadge" hidden><b>战术俯视</b><span class="sep">|</span><span>三路压力总览 · 再按或松开 Tab 返回马道</span></div>
       <div id="slowmoBar" aria-label="战术慢放能量"><span>慢放</span><div class="track"><i></i></div></div>
-      <div id="lockPrompt"><svg><use href="#aim"/></svg><b>点击画面进入第一人称马道守防</b><span>WASD 巡防 · 左键撬砖 · 右键重武 · C 探头 · Tab 俯视</span></div>
+      <div id="lockPrompt"><svg><use href="#aim"/></svg><b>点击画面进入第一人称马道守防</b><span>WASD 巡防 · Shift 疾跑 · 左键撬砖 · 右键重武 · C 探头 · Q 慢放</span></div>
       <div id="onboarding" hidden role="region" aria-label="新手入门引导">
         <div class="obCard">
           <div class="obTag">第一人称 3D 战术守城</div>
@@ -109,14 +109,14 @@
   </section>
   <aside id="shortcuts">
     <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>巡防</span></div>
-    <div><svg><use href="#left"/></svg><span><b>左键</b> 撬砖/连投</span></div>
+    <div><kbd>Shift</kbd><span>疾跑</span></div>
+    <div><svg><use href="#left"/></svg><span><b>左键</b> 撬砖/清内鬼</span></div>
     <div><svg><use href="#right"/></svg><span><b>右键/F</b> 缺口重武</span></div>
     <div><kbd>1</kbd>–<kbd>5</kbd><span>道具</span></div>
-    <div><kbd>C</kbd><span>越墙探头</span></div>
+    <div><kbd>C</kbd><span>登垛探头</span></div>
     <div><kbd>R</kbd><span>补墙</span></div>
-    <div><kbd>Shift</kbd><span>慢放</span></div>
+    <div><kbd>Q</kbd><span>慢放</span></div>
     <div><kbd>Tab</kbd><span>俯视</span></div>
-    <div><kbd>Space</kbd><span>备用齐射</span></div>
     <div><kbd>M</kbd><span>小地图</span></div>
     <div><kbd>B</kbd><span>蓝图</span></div>
   </aside>

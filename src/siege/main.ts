@@ -2,13 +2,13 @@ import './style.css'
 import {Sound,lanePan} from '../audio/sound'
 import {roads,type Road} from '../core/types'
 import {FirstPersonBoard} from './fps/fpsBoard'
-import {FpsHud} from './fps/hud'
+import {FpsHud,preIntrusionLanes} from './fps/hud'
 import {today,dateLabel,interruption} from './daily'
 import {Campaign, type Reward} from './campaign'
 import {$,stageNames,icon,mini,intros,laneNames,prizes} from './art'
 import {count,end,size} from './wall'
 import {recipe,blockNames} from './recipe'
-import {hz,health,type Input} from './battle'
+import {hz,type Input} from './battle'
 import {resumePanel,closePanel,endPanel,helpPanel,confirmPanel,credits,pausePanel,dailyTeaserPanel,blueprintPanel} from './panels'
 import {records,type Comparison} from './records'
 import {exportCard,exportSummary} from './report'
@@ -26,6 +26,7 @@ const attack=$<HTMLButtonElement>('attack')
 // The WebGL2 first-person board is the only renderer; there is no 2D fallback.
 let board:FirstPersonBoard
 const fpsHud=new FpsHud()
+document.body.classList.add('fpsMode')
 const TOOL_KEYS:FpsTool[]=['prybar','ballista','oil','fire_lance','mortar']
 let activeTool:FpsTool='prybar'
 const narrow=matchMedia('(max-width:680px)')
@@ -55,6 +56,7 @@ let onboarded=false
 const onboardKey='wall.siege.onboarded.v1'
 try{onboarded=localStorage.getItem(onboardKey)==='1'}catch{/* memory only */}
 const tutorial=new TutorialDirector()
+let lastGroundThud=0
 let pointerDownInfo:{button:number;x:number;y:number}|undefined
 function markOnboarded(){
   onboarded=true
@@ -167,7 +169,7 @@ function updateControls(){
   syncViewport()
   invalidate()
   $('shortcuts').innerHTML=touchMode()
-    ?`<div>${icon('aim')}准星所指即撬砖目标，点画面锁定视角并连投</div><div>${icon('bricks')}点城门路名可锁定取砖路，再点取消</div>`
+    ?`<div>${icon('aim')}准星所指即撬砖目标，拖拽转向 · 点击撬砖或清内鬼</div><div>${icon('bricks')}点右键或底部按钮发射缺口重武</div>`
     :desktopKeys
   previousHUD=''
 }
@@ -179,10 +181,12 @@ function setMode(next:Mode){
   last=lastDraw=accumulator=0
   previousHUD=''
   finishFrameTime=0
+  delete attack.dataset.content
   document.body.classList.toggle('inShop',mode==='workshop')
   document.body.classList.toggle('play',mode==='playing')
   $('workshop').hidden=mode!=='workshop'
   $('alert').textContent=''
+  $('alert').classList.remove('breachAlert')
   alertUntil=0
   $('volley').textContent=''
   if(panel.open)closePanel()
@@ -240,15 +244,15 @@ function start(withTutorial=false){
   save()
   sound.unlock()
   sound.play('pick')
-  if(run.daily)notify('第 6 秒霜冠王入场，控制可打断召唤',2200)
+  if(run.daily)notify('第 6 秒霜冠王入场，外塌破甲后重武集火',2200)
   else if(withTutorial)notify('演练开始：跟随上方提示完成两招核心战术',2200)
-  else notify('左键撬砖开缺口 · 右键/F 缺口重武 · C 探头 · Tab 俯视',2400)
+  else notify('左键撬砖开缺口 · 右键/F 缺口重武 · C 探头 · Q 慢放 · Tab 俯视',2400)
   refresh()
 }
 function openBench(){
   if(!bench){
     const shop=pending?.shop??run.rebuild()
-    if(run.stage===2)run.deploy(shop)
+    if(run.stage===2&&run.battle.result==='won')run.deploy(shop)
     bench=new Bench(shop,trial,deploy,()=>sound.play('pick'),save,records.find(run)?.opening)
   }
   setMode('workshop')
@@ -296,31 +300,25 @@ function refresh(){
   const b=battle,s=b.stats,ammo=count(b.wall),preview=mode==='trial'
   const king=b.enemies.find(e=>e.kind==='king')
   if(king&&!hadBoss){
-    notify(king.summoner?'霜冠王登场 · 每 4 秒召唤快兵！':'铁冠王登场 · 集火中路！',1850)
+    notify(king.summoner?'霜冠王登场 · 每 4 秒召唤快兵！':'铁冠王举盾登场 · 外塌或臼炮破甲后集火！',2100)
     hadBoss=true
     sound.play('blast')
   }
-  $('boss').hidden=!king
-  if(king){
-    const next=king.summoner?b.nextSummon:undefined
-    const name=king.summoner?'霜冠王'+(next?' · '+laneNames[next.lane]+'召唤 '+Math.max(0,next.time-b.seconds).toFixed(1)+'s':''):'铁冠王'
-    const title=$('boss').querySelector('b')!
-    const life=$('boss').querySelector('strong')!
-    const hp=king.hp+' / '+health.king
-    if(title.textContent!==name)title.textContent=name
-    if(life.textContent!==hp){
-      $('boss').querySelector('i')!.style.width=100*king.hp/health.king+'%'
-      life.textContent=hp
-    }
-  }
+  fpsHud.updateBoss(b)
   const key=[b.frame>>2,!!b.lastCombo,b.locked,ammo,b.reserve,s.throws,s.combos,s.kills,b.crashed,s.lost,b.gate,b.enemies.length,mode,now()<readyFlashUntil].join('/')
   if(previousHUD===key)return
   previousHUD=key
-  if(mode==='playing'&&now()>=alertUntil){
+  const intrusionLane=preIntrusionLanes(b)[0]
+  $('alert').classList.toggle('breachAlert',mode==='playing'&&intrusionLane!==undefined)
+  if(mode==='playing'&&intrusionLane!==undefined){
+    $('alert').textContent=`警告：${laneNames[intrusionLane]}有大破口，快兵即将穿入！按 R 补墙`
+  }else if(mode==='playing'&&now()>=alertUntil){
     const hint=threatHint(b)
     if($('alert').textContent!==hint)$('alert').textContent=hint
   }else if(mode==='ready'&&now()>=alertUntil&&!$('alert').textContent){
-    $('alert').textContent=run.stage===0?'点击「开始新兵演练」或直接开战':'查看新城墙，准备好后点「开战」'
+    $('alert').textContent=run.stage===0
+      ?(!$('onboarding').hidden?'点击「开始新兵演练」或直接开战':'点「开始迎战」或点击城墙开战')
+      :'查看新城墙，可进入战前快捷工坊，准备好后点「开战」'
   }
   html('hp',Array.from({length:5},(_,i)=>i<b.gate?icon('shield'):'<svg class="down"><use href="#shield"/></svg>').join(''))
   $('hp').setAttribute('aria-label','耐久 '+b.gate+' / 5')
@@ -380,30 +378,19 @@ function refresh(){
   if(mode==='ready'&&b.locked!==undefined&&pendingFirst===undefined)
     caption='锁定'+laneNames[b.locked]+'取砖，仍可瞄准三路。再点路名解除。'
   if(mode==='playing'){
-    const feeding=b.source(),feed=b.wall[feeding]
-    const next=feed[end(feed,false)]?.at(-1)
-    let extra=perkInfo||(b.locked!==undefined?'再点路名解除':b.cooldown?'撬塌墙体或重武':touchMode()?'点画面锁定准星':'右键/F 缺口重武 · 空格齐射')
-    const summon=king?.summoner?b.nextSummon:undefined
-    if(summon&&stack&&!b.cooldown&&summon.time-b.seconds<=2.5){
-      const window=interruption(stack,b.frame,summon.time)
-      if(window==='now')extra='现在对准霜冠王连投可打断'
-      else if(window==='early')extra='瞄准霜冠王，稍等再投'
-      else if(window==='none')extra='需寒冰或重砖打断'
-    }
-    caption=ammo?((b.locked!==undefined?'锁定':'自动')+' · '+laneNames[feeding]+'供弹'+(next?'「'+blockNames[next]+'」':'')+' · '+extra):'注意城门，优先击破攻城锤！'
+    const unlockedNames=b.getGapWeapons(lastAim.aim).filter(w=>w.unlocked).map(w=>WEAPON_SPECS[w.weapon].shortName)
+    const weaponText=unlockedNames.length?'已解锁：'+unlockedNames.join(' · '):'撬砖开孔解锁重武'
+    const extra=perkInfo?perkInfo+' · '+weaponText:weaponText
+    caption=ammo?`${laneNames[lastAim.aim]} · ${extra} · 左键撬砖 · 右键/F 重武 · R 补墙`:'注意城门，优先击破攻城锤与破墙工兵！'
   }
-  const opening=mode==='ready'&&run.stage===3
-    ?'<button data-opening="true">瞄准中路 · 齐射开战</button>'
-    :mode==='playing'&&king&&ammo
-      ?'<button data-king="true" '+(b.cooldown?'disabled':'')+'>齐射打王</button>':''
-  html('mission',`<div class="headline"><span class="seal ${run.stage===2?'red':''}">${label}</span><strong>${run.daily?'霜冠王':stageNames[run.stage]}</strong>${opening}</div><p>${caption}</p>`)
-  const waiting=mode==='playing'&&b.cooldown>0
-  attack.classList.toggle('waiting',waiting)
-  attack.classList.toggle('readyPop',mode==='playing'&&!waiting&&now()<readyFlashUntil)
-  attack.style.setProperty('--cool',(1-b.cooldown/4)*100+'%')
-  attack.title=mode==='playing'?'Space · 消耗一整垛砖打出备用组合齐射':''
-  attack.disabled=mode==='result'||mode==='playing'&&!ammo
-  html('attack',mode==='ready'?(run.stage===0?'开始迎战':'开战')+' '+icon('advance'):waiting?'冷却 '+b.cooldown.toFixed(1)+' 秒':icon('spark')+' 备用齐射')
+  if(mode==='ready'&&run.structuralMode&&!run.daily&&(run.stage===1||run.stage===2))
+    caption+=' <button class="quickWorkshop" data-quick-workshop>进入战前快捷工坊</button>'
+  html('mission',`<div class="headline"><span class="seal ${run.stage===2?'red':''}">${label}</span><strong>${run.daily?'霜冠王':stageNames[run.stage]}</strong></div><p>${caption}</p>`)
+  if(mode!=='playing'){
+    attack.classList.remove('waiting','readyPop')
+    attack.disabled=mode==='result'
+    if(mode==='ready')html('attack',(run.stage===0?'开始迎战':'开战')+' '+icon('advance'))
+  }
 }
 function charge(){
   if(mode!=='playing')return
@@ -453,22 +440,21 @@ function fireWeapon(id:WeaponId,lane:Road=board?.lastPick.aimLane??lastAim.aim){
   if(b.frame<b.weaponReady[id]){notify(spec.shortName+'冷却 '+((b.weaponReady[id]-b.frame)/hz).toFixed(1)+'s',900);return false}
   if(b.reserve<spec.reserveCost){notify('储备砖不足 · '+spec.shortName+'需 '+spec.reserveCost+' 砖',1100);return false}
   if(!b.fireHeavyWeapon(lane,id))return false
-  board?.triggerToolAction('fire')
-  sound.play('blast')
+  board?.triggerToolAction(id)
+  sound.play(id,lanePan(lane))
   notify(laneNames[lane]+' · '+spec.name+'发射！',1100)
   return true
 }
 /**
- * Right click / F / Space: fire the selected heavy weapon, or with the prybar
+ * Right click / F / #attack: fire the selected heavy weapon, or with the prybar
  * selected auto-pick the first unlocked and ready gap weapon on the aimed lane.
- * Falls back to the classic bottom-brick combo volley when no weapon is available.
  */
 function gapWeapon(lane:Road=board?.lastPick.aimLane??lastAim.aim){
   if(mode!=='playing')return false
   if(activeTool!=='prybar')return fireWeapon(activeTool,lane)
   const auto=battle.getGapWeapons(lane).find(w=>w.unlocked&&battle.frame>=battle.weaponReady[w.weapon]&&battle.reserve>=WEAPON_SPECS[w.weapon].reserveCost)
-  if(auto&&fireWeapon(auto.weapon,lane))return true
-  charge()
+  if(auto)return fireWeapon(auto.weapon,lane)
+  notify(laneNames[lane]+'暂无可用缺口重武 · 先撬出枪眼或豁口',1100)
   return false
 }
 /** R: fill the most urgent empty cell of a lane from the foundation row upwards. */
@@ -521,10 +507,9 @@ function primary(pick=board.lastPick){
       return
     }
   }
-  // Empty crosshair: hold to keep throwing bricks down the aimed lane.
-  lastAim={aim:pick.aimLane,depth:pick.aimDepth}
-  held=press=true
-  board.triggerToolAction('throw')
+  if(pick.hitType==='brick'&&pick.brick&&!pick.withinReach){
+    notify('走近些再撬砖',800)
+  }
 }
 
 // ---- Pointer-lock input loop (with safe unlocked click-vs-drag fallback) -----
@@ -541,7 +526,6 @@ field.addEventListener('pointerdown',e=>{
     return
   }
   if(!board.controls.isLocked){
-    if(e.button===2){gapWeapon(board.lastPick.aimLane);return}
     pointerDownInfo={button:e.button,x:e.clientX,y:e.clientY}
     return
   }
@@ -551,11 +535,16 @@ field.addEventListener('pointerdown',e=>{
 window.addEventListener('pointerup',e=>{
   if(e.button===0)held=false
   if(pointerDownInfo&&e.button===pointerDownInfo.button){
-    const moved=Math.hypot(e.clientX-pointerDownInfo.x,e.clientY-pointerDownInfo.y)
+    const info=pointerDownInfo
+    const moved=Math.hypot(e.clientX-info.x,e.clientY-info.y)
     pointerDownInfo=undefined
-    if(moved<6&&!board.controls.didDrag&&live()&&!panel.open){
-      board.controls.lock()
-      primary(board.lastPick)
+    if(live()&&!panel.open&&!board.controls.didDrag){
+      if(info.button===0&&moved<8){
+        board.controls.lock()
+        primary(board.lastPick)
+      }else if(info.button===2&&moved<6){
+        gapWeapon(board.lastPick.aimLane)
+      }
     }
   }
 })
@@ -581,6 +570,7 @@ $('mission').onclick=e=>{
     const king=battle.enemies.find(en=>en.kind==='king')
     if(king&&!battle.cooldown)queuedAim={aim:king.lane,depth:king.progress,targetKing:true}
   }
+  if(mode==='ready'&&el.closest('[data-quick-workshop]')){openBench();return}
   if(mode==='ready'&&run.stage===3&&el.closest('[data-opening]')){
     start()
     lastAim={aim:1,depth:1}
@@ -620,7 +610,7 @@ panel.onclick=e=>{
     save()
     ready()
     sound.play('win')
-    notify('已装备「'+prizes[reward].name+'」 · 查看新墙后点「开战」',2800)
+    notify('已装备「'+prizes[reward].name+'」 · 可进入战前快捷工坊，或直接开战',2800)
     return
   }
   const cmd=button.dataset.do??''
@@ -710,7 +700,7 @@ window.addEventListener('keydown',e=>{
   if(mode==='workshop'||mode==='trial'||mode==='result')return
   if(e.code==='Space'){
     e.preventDefault()
-    if(!e.repeat)mode==='ready'?start(!$('onboarding').hidden):gapWeapon()
+    if(!e.repeat&&mode==='ready')start(!$('onboarding').hidden)
     return
   }
   if(e.repeat)return
@@ -723,7 +713,6 @@ window.addEventListener('keydown',e=>{
   }
   if(e.code==='KeyF')gapWeapon()
   if(e.code==='KeyR')repairLane(board.lastPick.aimLane)
-  if(e.code==='KeyQ')lock()
   const tool=TOOL_KEYS[Number(e.code.at(-1))-1]
   if(e.code.startsWith('Digit')&&tool)selectTool(tool)
 })
@@ -840,7 +829,7 @@ function draw(t:number){
       board.controls.addTrauma(.75)
       sound.play('phase',pan)
       fpsHud.triggerHitmarker('crit')
-      notify('铁冠王护甲碎裂！趁震晕集火输出！',2000)
+      notify('铁冠王进入二阶段：狂暴加速，两翼快兵来袭！',2200)
       if(!reduced.matches&&mode==='playing')hitstopUntil=Math.max(hitstopUntil,t+42)
     }
     if(effect.kind==='pierce'&&t-lastAuto>65){sound.play('heavy',pan);fpsHud.triggerHitmarker('crit');lastAuto=t}
@@ -856,11 +845,9 @@ function draw(t:number){
       fpsHud.triggerHitmarker(effect.fatal?'kill':'hit')
       if(t-lastAuto>68){lastAuto=t;sound.play('hit',pan)}
     }
-    // Tactical structure effects: cracking masonry warns, collapses and heavy weapons thunder.
+    // Tactical structure effects: cracking masonry warns, collapses thunder.
     if(effect.kind==='crack'){board.controls.addTrauma(.2);sound.play('crack',pan)}
     if(effect.kind==='collapse'){board.controls.addTrauma(.8);sound.play('collapse',pan);fpsHud.triggerHitmarker('crit')}
-    if(effect.kind==='ballista'||effect.kind==='mortar'){board.controls.addTrauma(.35);sound.play('heavy',pan)}
-    if(effect.kind==='oil'||effect.kind==='flame')sound.play('blast',pan)
     if(effect.kind==='intrude'){board.controls.addTrauma(.5);sound.play('intrude',pan);notify('警报！快兵从缺口突入马道！',1600)}
     if(effect.kind==='repair')sound.play('pick',pan)
   }
@@ -872,7 +859,9 @@ function draw(t:number){
     lastAim={aim:pick.aimLane,depth:pick.aimDepth}
     // Keep viewmodel honest: if aiming at a lane where active weapon is locked, return to prybar.
     if(activeTool!=='prybar'&&!b.getGapWeapons(pick.aimLane).find(w=>w.weapon===activeTool)?.unlocked){
+      const name=WEAPON_SPECS[activeTool].shortName
       selectTool('prybar',true,true)
+      notify(`该路未解锁${name}，已切回撬棍`,1300)
     }
   }
   document.body.classList.toggle('tactical',board.controls.tacticalMode)
@@ -899,6 +888,7 @@ function draw(t:number){
     slowMoEnergy:board.controls.slowMoEnergy,
     slowMoActive:board.controls.slowMoActive||tut.softSlowMo,
     mode,
+    readyLabel:run.stage===0?'开始迎战':'开战',
     aimLane:board.lastPick.aimLane,
     playerX:pos.x,
     playerYaw:board.controls.yaw
@@ -1000,6 +990,12 @@ async function init(){
   await board.init()
   board.setQuality(quality)
   board.setTool(activeTool)
+  board.onGroundImpact=x=>{
+    const t=now()
+    if(t-lastGroundThud<90)return
+    lastGroundThud=t
+    sound.play('pull',Math.max(-.65,Math.min(.65,x/10)))
+  }
   canvas.addEventListener('webglcontextlost',e=>{
     e.preventDefault()
     if(mode==='playing')pause()

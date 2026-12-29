@@ -21,7 +21,7 @@ import {
 
 export const LANE_ROADS = roads
 export const WEAPON_ORDER: WeaponId[] = ['ballista', 'oil', 'fire_lance', 'mortar']
-export const COLLAPSE_WARNING_TICKS = 36
+export const COLLAPSE_WARNING_TICKS = 24
 
 const cellKey = (col: number, row: number) => col + ',' + row
 const NEIGHBORS_8 = [
@@ -549,7 +549,7 @@ export function computeCollapse(section: WallSection, removed: {col: number; row
       else direction = centroid < removed.col ? 'inward' : 'outward'
     }
 
-    const minProgress = direction === 'outward' ? 0.72 : direction === 'inward' ? 0.95 : 0.9
+    const minProgress = direction === 'outward' ? 0.60 : direction === 'inward' ? 0.95 : 0.9
     clusters.push({
       lane,
       bricks: group,

@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {GLTFLoader, type GLTF} from 'three/addons/loaders/GLTFLoader.js'
+import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js'
 import {clone} from 'three/addons/utils/SkeletonUtils.js'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
@@ -21,13 +22,19 @@ const source=new Map<string,GLTF>()
 const ramp=new T.DataTexture(new Uint8Array([70,171,255]),3,1,T.RedFormat)
 ramp.minFilter=ramp.magFilter=T.NearestFilter
 ramp.needsUpdate=true
+export function createModelLoader(){
+  return new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
+}
 export async function loadModels(){
-  const loader=new GLTFLoader()
+  const loader=createModelLoader()
   await Promise.all(Object.entries(input).map(async ([path,url])=>{
     const id=path.split('/').pop()!.split('.')[0]
-    const bytes=(await fetch(url)).body!
-    const stream=url.startsWith('data:application/gzip')?bytes.pipeThrough(new DecompressionStream('gzip')):bytes
-    const gltf=await loader.parseAsync(await new Response(stream).arrayBuffer(),'')
+    const response=await fetch(url)
+    if(!response.ok)throw new Error(`Failed to load ${id} (${response.status})`)
+    const bytes=url.startsWith('data:application/gzip')
+      ?new Response(response.body!.pipeThrough(new DecompressionStream('gzip')))
+      :response
+    const gltf=await loader.parseAsync(await bytes.arrayBuffer(),'')
     gltf.scene.traverse(o=>{
       if(!(o instanceof T.Mesh)) return
       o.castShadow=true

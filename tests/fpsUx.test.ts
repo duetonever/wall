@@ -6,7 +6,8 @@ import {TutorialDirector} from '../src/siege/coaching'
 import {fpsStages, stageTemplates} from '../src/siege/stages'
 import {removeBrickAt, syncWallFromStructure} from '../src/siege/structure'
 import {wallDepth, wallZ, floor, FORT_COLLIDERS, brickH} from '../src/siege/fps/fortress3d'
-import {FpsHud, minimapEnemyX, minimapEnemyY} from '../src/siege/fps/hud'
+import {FpsHud, minimapEnemyX, minimapEnemyY, preIntrusionLanes} from '../src/siege/fps/hud'
+import {FpsController} from '../src/siege/fps/fpsControls'
 import {CHARACTER_HALF_HEIGHT, CHARACTER_RADIUS, RapierWorld} from '../src/siege/physics/rapierWorld'
 import type {Wall} from '../src/siege/wall'
 
@@ -87,7 +88,7 @@ function makeFakeHudDocument() {
     '#radar .mmField', '#radar .mmWalls', '#radar .mmPlayer', '#radar .mmZones',
     '#radar .blips', '#radar .mmThreats', '#edgeAlerts .edge[data-side="left"]',
     '#edgeAlerts .edge[data-side="right"]', '#slowmoBar', '#slowmoBar .track i',
-    '#tacticalBadge', '#lockPrompt'
+    '#tacticalBadge', '#lockPrompt', '#attack'
   ]
   for (const sel of ids) {
     const el = makeFakeElement('div')
@@ -122,12 +123,12 @@ describe('FPS UX regressions & improvements', () => {
     const hud = new FpsHud(doc)
     const battle = new Battle(fullWall(), fpsStages[0], 5, 0, [], {template: 'standard', structuralMode: true})
 
-    // Carve a 2x4 breach on lane 1: unlocks ballista (0 cost), oil (0 cost), fire_lance (1 reserve), mortar (1 reserve).
+    // Carve a 2x4 breach on lane 1: unlocks ballista, oil, fire_lance, mortar (all 0 reserveCost).
     for (let col = 2; col <= 3; col++) for (let row = 0; row <= 3; row++) {
       removeBrickAt(battle.structure, {lane: 1, col, row})
     }
     syncWallFromStructure(battle.wall, battle.structure)
-    battle.weaponReady.ballista = battle.frame + 75 // 50% cooling
+    battle.weaponReady.ballista = battle.frame + 82 // 50% cooling (82/165)
 
     hud.update(battle, {
       hitType: 'none', aimLane: 1, aimDepth: 0, worldPoint: new T.Vector3(), distance: Infinity, withinReach: false
@@ -140,8 +141,50 @@ describe('FPS UX regressions & improvements', () => {
     expect(slotMap.get('ballista')!.cool.style.getPropertyValue('height')).toBe('50%')
     expect(slotMap.get('oil')!.small.textContent).toBe('豁口 2×4')
     expect(slotMap.get('oil')!.cool.style.getPropertyValue('height')).toBe('0%')
-    expect(slotMap.get('fire_lance')!.small.textContent).toBe('缺1备砖')
-    expect(slotMap.get('mortar')!.small.textContent).toBe('缺1备砖')
+    expect(slotMap.get('fire_lance')!.small.textContent).toBe('豁口 2×4')
+    expect(slotMap.get('mortar')!.small.textContent).toBe('豁口 2×4')
+  })
+
+  it('FpsHud active weapon slot shows 使用中/冷却 XX%, unlocked pill persists, and #attack updates dynamically', () => {
+    const {doc, map, slotMap} = makeFakeHudDocument()
+    const hud = new FpsHud(doc)
+    const battle = new Battle(fullWall(), fpsStages[0], 5, 0, [], {template: 'standard', structuralMode: true})
+
+    // Before carving gaps: #attack shows 撬砖开孔
+    hud.update(battle, {
+      hitType: 'none', aimLane: 1, aimDepth: 0, worldPoint: new T.Vector3(), distance: Infinity, withinReach: false
+    }, {
+      activeTool: 'prybar', locked: false, lockUnsupported: true, hasInteractedUnlocked: true,
+      tacticalMode: false, slowMoEnergy: 1, slowMoActive: false, mode: 'playing', aimLane: 1
+    })
+    expect(map.get('#attack')!.textContent).toBe('撬砖开孔')
+    // Unlocked compact pill remains visible even after interaction!
+    expect(map.get('#lockPrompt')!.hidden).toBe(false)
+    expect(map.get('#lockPrompt')!.className).toBe('compact')
+    expect(map.get('#lockPrompt')!.innerHTML).toContain('无锁模式')
+
+    // Carve 2x4 breach on lane 1 -> ballista/oil/fire_lance/mortar unlocked
+    for (let col = 2; col <= 3; col++) for (let row = 0; row <= 3; row++) {
+      removeBrickAt(battle.structure, {lane: 1, col, row})
+    }
+    syncWallFromStructure(battle.wall, battle.structure)
+    battle.weaponReady.ballista = battle.frame + 82
+
+    hud.update(battle, {
+      hitType: 'none', aimLane: 1, aimDepth: 0, worldPoint: new T.Vector3(), distance: Infinity, withinReach: false
+    }, {
+      activeTool: 'oil', locked: true, tacticalMode: false, slowMoEnergy: 1, slowMoActive: false, mode: 'playing', aimLane: 1
+    })
+    expect(slotMap.get('oil')!.small.textContent).toBe('使用中')
+    expect(map.get('#attack')!.textContent).toBe('倾倒滚油')
+
+    hud.update(battle, {
+      hitType: 'none', aimLane: 1, aimDepth: 0, worldPoint: new T.Vector3(), distance: Infinity, withinReach: false
+    }, {
+      activeTool: 'ballista', locked: true, tacticalMode: false, slowMoEnergy: 1, slowMoActive: false, mode: 'playing', aimLane: 1
+    })
+    expect(slotMap.get('ballista')!.small.textContent).toBe('冷却 50%')
+    expect(map.get('#attack')!.textContent).toContain('发射床弩')
   })
 
   it('FORT_COLLIDERS blocks walking through the brick wall while stairs still climb to lookout height', () => {
@@ -220,6 +263,132 @@ describe('FPS UX regressions & improvements', () => {
     expect(() => sound.play('crack', lanePan(1))).not.toThrow()
     expect(() => sound.play('collapse', lanePan(2))).not.toThrow()
     expect(() => sound.play('intrude', lanePan(0))).not.toThrow()
+    expect(() => sound.play('ballista', lanePan(1))).not.toThrow()
+    expect(() => sound.play('oil', lanePan(0))).not.toThrow()
+    expect(() => sound.play('fire_lance', lanePan(2))).not.toThrow()
+    expect(() => sound.play('mortar', lanePan(1))).not.toThrow()
+  })
+
+  it('FpsController M2: C peek clears blind zone, Shift sprints, Q toggles slow-mo, modal blocks keys, lock handles transient errors', async () => {
+    const listeners = new Map<string, ((e: unknown) => void)[]>()
+    const winListeners = new Map<string, ((e: unknown) => void)[]>()
+    let modalOpen = false
+    const prevDoc = (globalThis as {document?: unknown}).document
+    const prevWin = (globalThis as {window?: unknown}).window
+    const prevPerf = (globalThis as {performance?: unknown}).performance
+    ;(globalThis as {document?: unknown}).document = {
+      querySelector: (sel: string) => sel === 'dialog[open]' && modalOpen ? {} : null,
+      pointerLockElement: null
+    }
+    ;(globalThis as {window?: unknown}).window = {
+      addEventListener: (k: string, fn: (e: unknown) => void) => {
+        const list = winListeners.get(k) ?? []
+        list.push(fn)
+        winListeners.set(k, list)
+      },
+      removeEventListener: (k: string, fn: (e: unknown) => void) => {
+        winListeners.set(k, (winListeners.get(k) ?? []).filter(f => f !== fn))
+      }
+    }
+    if (!prevPerf) (globalThis as {performance?: unknown}).performance = {now: () => 0}
+
+    const dom = {
+      style: {},
+      ownerDocument: {pointerLockElement: null, addEventListener: () => {}, removeEventListener: () => {}},
+      addEventListener: (k: string, fn: (e: unknown) => void) => {
+        const list = listeners.get(k) ?? []
+        list.push(fn)
+        listeners.set(k, list)
+      },
+      removeEventListener: (k: string, fn: (e: unknown) => void) => {
+        listeners.set(k, (listeners.get(k) ?? []).filter(f => f !== fn))
+      },
+      requestPointerLock: () => Promise.reject(Object.assign(new Error('transient'), {name: 'SecurityError'}))
+    } as unknown as HTMLElement
+
+    const cam = new T.PerspectiveCamera(78, 16 / 9, .05, 160)
+    const world = new RapierWorld(FORT_COLLIDERS)
+    const ctrl = new FpsController(cam, dom)
+
+    const fireKey = (type: 'keydown' | 'keyup', code: string, repeat = false) => {
+      let prevented = false
+      for (const fn of winListeners.get(type) ?? []) {
+        fn({code, repeat, preventDefault: () => {prevented = true}})
+      }
+      return prevented
+    }
+
+    try {
+      // 1. SecurityError rejection must NOT mark lockUnsupported = true
+      ctrl.lock()
+      await Promise.resolve()
+      expect(ctrl.lockUnsupported).toBe(false)
+      ;(dom as unknown as {requestPointerLock: () => Promise<void>}).requestPointerLock =
+        () => Promise.reject(Object.assign(new Error('unsupported'), {name: 'NotSupportedError'}))
+      ctrl.lock()
+      await Promise.resolve()
+      expect(ctrl.lockUnsupported).toBe(true)
+
+      // 2. Modal guard: when dialog[open] exists, keydown returns without preventDefault or state change
+      modalOpen = true
+      expect(fireKey('keydown', 'Tab')).toBe(false)
+      expect(ctrl.tacticalMode).toBe(false)
+      expect(fireKey('keydown', 'KeyQ')).toBe(false)
+      expect(ctrl.slowMoActive).toBe(false)
+      modalOpen = false
+
+      // 3. Q toggles slow-mo on and off; Shift sprints
+      fireKey('keydown', 'KeyQ')
+      expect(ctrl.slowMoActive).toBe(true)
+      fireKey('keydown', 'KeyQ')
+      expect(ctrl.slowMoActive).toBe(false)
+
+      fireKey('keydown', 'KeyW')
+      fireKey('keydown', 'ShiftLeft')
+      ctrl.update(1 / 60, world)
+      expect(ctrl.moveSpeed).toBeGreaterThan(4.5)
+      fireKey('keyup', 'KeyW')
+      fireKey('keyup', 'ShiftLeft')
+
+      // 4. Holding C rises above WALL_TOP_Y + 0.72 and leans past outer parapet edge with -0.40 pitch bias
+      fireKey('keydown', 'KeyC')
+      for (let i = 0; i < 60; i++) ctrl.update(1 / 60, world)
+      const eye = ctrl.getEyePosition()
+      expect(eye.y).toBeGreaterThanOrEqual(floor + 4 * brickH + .7)
+      expect(eye.z).toBeLessThanOrEqual(wallZ - wallDepth * .5 - .33)
+      fireKey('keyup', 'KeyC')
+
+      // 5. Unlocked right-drag rotates camera at 0.0056 rad/px even if setPointerCapture throws and move arrives via window
+      ;(dom as unknown as {setPointerCapture: () => void}).setPointerCapture = () => {throw new Error('capture unsupported')}
+      const yawBefore = ctrl.yaw
+      for (const fn of listeners.get('pointerdown') ?? []) fn({button: 2, pointerId: 1, pointerType: 'mouse', clientX: 100, clientY: 100})
+      for (const fn of winListeners.get('pointermove') ?? []) fn({pointerId: 1, pointerType: 'mouse', clientX: 200, clientY: 100})
+      for (const fn of winListeners.get('pointerup') ?? []) fn({pointerId: 1})
+      expect(ctrl.didDrag).toBe(true)
+      expect(ctrl.hasInteractedUnlocked).toBe(true)
+      expect(ctrl.yaw).toBeCloseTo(yawBefore - 100 * .0056, 3)
+
+      // 6. Unlocked Arrow keys rotate yaw/pitch whenever enabled && !isLocked
+      for (let i = 0; i < 60; i++) ctrl.update(1 / 60, world)
+      const yawArrowBefore = ctrl.yaw
+      const pitchArrowBefore = new T.Euler().setFromQuaternion(cam.quaternion, 'YXZ').x
+      fireKey('keydown', 'ArrowLeft')
+      fireKey('keydown', 'ArrowUp')
+      ctrl.update(1 / 60, world)
+      expect(ctrl.yaw).toBeGreaterThan(yawArrowBefore)
+      expect(new T.Euler().setFromQuaternion(cam.quaternion, 'YXZ').x).toBeGreaterThan(pitchArrowBefore)
+      fireKey('keyup', 'ArrowLeft')
+      fireKey('keyup', 'ArrowUp')
+    } finally {
+      ctrl.dispose()
+      world.dispose()
+      if (prevDoc === undefined) delete (globalThis as {document?: unknown}).document
+      else (globalThis as {document?: unknown}).document = prevDoc
+      if (prevWin === undefined) delete (globalThis as {window?: unknown}).window
+      else (globalThis as {window?: unknown}).window = prevWin
+      if (prevPerf === undefined) delete (globalThis as {performance?: unknown}).performance
+      else (globalThis as {performance?: unknown}).performance = prevPerf
+    }
   })
 
   it('FpsHud.triggerHitmarker restarts animation classes cleanly', () => {
@@ -255,5 +424,86 @@ describe('FPS UX regressions & improvements', () => {
       if (prevDoc === undefined) delete (globalThis as {document?: unknown}).document
       else (globalThis as {document?: unknown}).document = prevDoc
     }
+  })
+
+  it('FpsHud restores #attack label to 开始迎战 on ready after playing, and prizes omit Space volley copy', async () => {
+    const {doc, map} = makeFakeHudDocument()
+    const hud = new FpsHud(doc)
+    const battle = new Battle(fullWall(), fpsStages[0], 5, 0, [], {template: 'standard', structuralMode: true})
+    for (let col = 2; col <= 3; col++) for (let row = 0; row <= 3; row++) {
+      removeBrickAt(battle.structure, {lane: 1, col, row})
+    }
+    syncWallFromStructure(battle.wall, battle.structure)
+
+    hud.update(battle, {
+      hitType: 'none', aimLane: 1, aimDepth: 0, worldPoint: new T.Vector3(), distance: Infinity, withinReach: false
+    }, {
+      activeTool: 'ballista', locked: true, tacticalMode: false, slowMoEnergy: 1, slowMoActive: false, mode: 'playing', aimLane: 1
+    })
+    expect(map.get('#attack')!.textContent).toBe('发射床弩')
+
+    hud.update(battle, {
+      hitType: 'none', aimLane: 1, aimDepth: 0, worldPoint: new T.Vector3(), distance: Infinity, withinReach: false
+    }, {
+      activeTool: 'prybar', locked: false, tacticalMode: false, slowMoEnergy: 1, slowMoActive: false, mode: 'ready', aimLane: 1
+    })
+    expect(map.get('#attack')!.textContent).toBe('开始迎战')
+
+    const {prizes} = await import('../src/siege/art')
+    for (const prize of Object.values(prizes)) {
+      expect(prize.desc).not.toContain('Space')
+      expect(prize.desc).not.toContain('备用齐射')
+    }
+  })
+
+  it('M4 boss HUD shows HP, phase labels and a live armor-crack countdown', () => {
+    const {doc, map} = makeFakeHudDocument()
+    const boss = makeFakeElement('div')
+    const parts = {
+      b: makeFakeElement('b'), strong: makeFakeElement('strong'), fill: makeFakeElement('i'),
+      phase: makeFakeElement('em'), crack: makeFakeElement('span')
+    }
+    boss.querySelector = ((selector: string) => ({
+      b: parts.b, strong: parts.strong, '.track i': parts.fill,
+      '.bossPhase': parts.phase, '.bossCrack': parts.crack
+    })[selector] ?? null) as never
+    map.set('#boss', boss)
+    const hud = new FpsHud(doc)
+    const battle = new Battle(fullWall(), [{lane: 1, time: 0, progress: .5, kind: 'king', offset: 0}], 5, 0, [], {structuralMode: true})
+    battle.tick({aim: 1})
+    hud.updateBoss(battle)
+    expect(boss.hidden).toBe(false)
+    expect(parts.phase.textContent).toBe('一阶段·举盾减伤')
+    expect(parts.strong.textContent).toBe('22 / 22')
+    battle.enemies[0]!.armorCrack = 151
+    battle.bossPhase2 = true
+    hud.updateBoss(battle)
+    expect(parts.phase.textContent).toBe('二阶段·狂暴破门')
+    expect(parts.crack.textContent).toBe('破甲 ×1.5 (2.5s)')
+    expect(parts.crack.hidden).toBe(false)
+    battle.enemies = []
+    hud.updateBoss(battle)
+    expect(boss.hidden).toBe(true)
+  })
+
+  it('M4 3.5s pre-intrusion warning marks the breach lane and minimap threat in red', () => {
+    const {doc, map} = makeFakeHudDocument()
+    const hud = new FpsHud(doc)
+    const battle = new Battle(fullWall(), [{lane: 2, time: 0, progress: .62, kind: 'runner', offset: 0}], 5, 0, [], {structuralMode: true})
+    for (let row = 0; row < 3; row++) removeBrickAt(battle.structure, {lane: 2, col: 2, row})
+    syncWallFromStructure(battle.wall, battle.structure)
+    battle.tick({aim: 2})
+    expect(preIntrusionLanes(battle)).toEqual([2])
+    hud.update(battle, {
+      hitType: 'none', aimLane: 0, aimDepth: 0, worldPoint: new T.Vector3(), distance: Infinity, withinReach: false
+    }, {
+      activeTool: 'prybar', locked: true, tacticalMode: false, slowMoEnergy: 1, slowMoActive: false, mode: 'playing', aimLane: 0
+    })
+    expect(map.get('#radar .mmField')!.innerHTML).toContain('breachAlert')
+    expect(map.get('#radar .mmThreats')!.innerHTML).toContain('破口快兵')
+    battle.enemies[0]!.progress = .44
+    expect(preIntrusionLanes(battle)).toEqual([])
+    battle.enemies[0]!.progress = .96
+    expect(preIntrusionLanes(battle)).toEqual([])
   })
 })

@@ -2,9 +2,30 @@ import type {Campaign} from './campaign'
 import {hz,type Battle} from './battle'
 import {count} from './wall'
 
-export function score(b:Battle){
+interface StageScore {
+  grade:string
+  points:number
+  remaining:number
+  efficiency:number
+  defense:number
+  speed:number
+  volley:number
+  structural?:{mastery:number;defense:number;efficiency:number;tactical:number}
+}
+
+export function score(b:Battle):StageScore{
   const remaining=count(b.wall)
   const capacity=b.wall.flat().length*4
+  if(b.structuralMode){
+    const mastery=Math.min(35,b.tacticalStats.crushed*5+b.tacticalStats.weaponKills*2+b.tacticalStats.collapses*4)
+    const defense=b.gate*5
+    const efficiency=Math.min(20,Math.floor((remaining+b.reserve)/Math.max(1,capacity)*28))
+    const tactical=(b.tacticalStats.intruders===0?12:Math.max(0,12-b.tacticalStats.intruders*4))+
+      Math.min(8,b.tacticalStats.repairs*4+(b.tacticalStats.collapses>0?4:0))
+    const points=mastery+defense+efficiency+tactical
+    const grade=points>=85?'S':points>=65?'A':'B'
+    return {grade,points,remaining,efficiency,defense,speed:0,volley:0,structural:{mastery,defense,efficiency,tactical}}
+  }
   const efficiency=Math.min(20,Math.floor(100*remaining/capacity))
   const defense=b.gate*4
   const speed=Math.max(0,20-Math.ceil(Math.max(0,b.seconds-26)*2))

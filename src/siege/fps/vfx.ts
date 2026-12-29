@@ -157,6 +157,31 @@ export class VfxManager {
     })
   }
 
+  /** Metallic & wood splinter burst emitted when heavy collapse or mortar shatters enemy shields. */
+  emitShieldShatter(pos: T.Vector3): void {
+    this.emit(pos, {
+      count: 26, life: [.28, .68], speed: [3.2, 7.6], size: [.04, .12],
+      color: 0xffd27a, material: this.materials.spark,
+      shape: new SphereEmitter({radius: .45, thickness: .8})
+    })
+    this.emit(pos, {
+      count: 16, life: [.45, .95], speed: [1.8, 4.8], size: [.06, .16],
+      color: 0x6e5339,
+      shape: new SphereEmitter({radius: .35, thickness: .6})
+    })
+    this.flash(pos.clone().add(new T.Vector3(0, .5, 0)), 0xffbe63, 18, 7, .16)
+  }
+
+  /** Mortar muzzle smoke puff at the embrasure when firing a high-arc shell. */
+  emitMuzzlePuff(pos: T.Vector3): void {
+    this.emit(pos, {
+      count: 18, life: [.35, .85], speed: [1.4, 3.6], size: [.18, .46],
+      color: 0x8e867c, alpha: .75,
+      shape: new ConeEmitter({radius: .14, angle: .42})
+    })
+    this.flash(pos, 0xff9b38, 16, 5.5, .11)
+  }
+
   emitBallistaStreak(from: T.Vector3, to: T.Vector3): void {
     const direction = to.clone().sub(from)
     const distance = Math.max(.01, direction.length())

@@ -8,20 +8,21 @@ import {brickH, floor, laneX, wallZ} from './fortress3d'
 const CHARACTER_BOTTOM = CHARACTER_RADIUS + CHARACTER_HALF_HEIGHT
 const EYE_HEIGHT = 1.65 - CHARACTER_BOTTOM
 const WALL_TOP_Y = floor + 4 * brickH
-const PEEK_DELTA_Y = Math.max(1.2, WALL_TOP_Y + .42 - (floor + 1.65))
-const PEEK_PITCH_BIAS = -.28
+const PEEK_PITCH_BIAS = -.40
 const WALK_SPEED = 3.65
 const RUN_SPEED = 5.1
 const TURN_SPEED = 1.85
 const PITCH_SPEED = 1.2
 const MAX_PITCH = Math.PI * .485
 const FORWARD = new T.Vector3(0, 0, -1)
+const WALL_DEPTH = 1.03
 
 /** Pointer-lock FPS movement with safe unlocked drag/arrow-key fallback and over-wall peek. */
 export class FpsController {
   readonly camera: T.PerspectiveCamera
   readonly domElement: HTMLElement
   readonly controls: PointerLockControls
+  enabled = true
   tacticalMode = false
   introOverview = false
   slowMoEnergy = 1
@@ -41,6 +42,7 @@ export class FpsController {
   private locked = false
   private dragging = false
   private dragPointer = -1
+  private dragButton = -1
   private dragMoved = false
   private dragStartX = 0
   private dragStartY = 0
@@ -52,6 +54,7 @@ export class FpsController {
   private elapsed = 0
   private reducedMotion = false
   private disposed = false
+  private lastMoveEvent?: Event
 
   constructor(camera: T.PerspectiveCamera, domElement: HTMLElement) {
     this.camera = camera
@@ -71,6 +74,9 @@ export class FpsController {
     this.controls.addEventListener('unlock', this.onUnlock)
     this.controls.addEventListener('change', this.onControlsChange)
     if (typeof window !== 'undefined') {
+      window.addEventListener('pointermove', this.onPointerMove)
+      window.addEventListener('pointerup', this.onPointerUp)
+      window.addEventListener('pointercancel', this.onPointerUp)
       window.addEventListener('keydown', this.onKeyDown)
       window.addEventListener('keyup', this.onKeyUp)
       window.addEventListener('blur', this.onBlur)
@@ -98,14 +104,16 @@ export class FpsController {
       }
       const res = req.call(this.domElement)
       if (res && typeof (res as Promise<void>).catch === 'function') {
-        (res as Promise<void>).catch(() => {
+        (res as Promise<void>).catch((err: unknown) => {
           this.locked = false
-          this.lockUnsupported = true
+          const name = err && typeof err === 'object' && 'name' in err ? String((err as {name: unknown}).name) : ''
+          if (name === 'NotSupportedError') this.lockUnsupported = true
         })
       }
-    } catch {
+    } catch (err: unknown) {
       this.locked = false
-      this.lockUnsupported = true
+      const name = err && typeof err === 'object' && 'name' in err ? String((err as {name: unknown}).name) : ''
+      if (name === 'NotSupportedError') this.lockUnsupported = true
     }
   }
 
@@ -151,11 +159,11 @@ export class FpsController {
     const delta = Math.max(0, Math.min(.1, Number.isFinite(dt) ? dt : 0))
     this.elapsed += delta
     // PointerLockControls rotates the camera directly; adopt its look so updateCamera keeps it.
-    if (this.isLocked) {
+    if (this.enabled && this.isLocked) {
       this.euler.setFromQuaternion(this.camera.quaternion, 'YXZ')
       this.euler.x = T.MathUtils.clamp(this.euler.x, -MAX_PITCH, MAX_PITCH)
       this.euler.z = 0
-    } else {
+    } else if (this.enabled && !this.isLocked) {
       // Smooth keyboard turning fallback (works seamlessly when pointer lock is unavailable).
       const turnInput = Number(this.keys.has('ArrowLeft')) - Number(this.keys.has('ArrowRight'))
       const pitchInput = Number(this.keys.has('ArrowUp')) - Number(this.keys.has('ArrowDown'))
@@ -173,7 +181,7 @@ export class FpsController {
     this.desired.copy(this.forward).multiplyScalar(forwardInput).addScaledVector(right, sideInput)
     if (this.desired.lengthSq() > 1) this.desired.normalize()
     const moving = this.desired.lengthSq() > 0 && !this.introOverview
-    const velocity = this.keys.has('AltLeft') || this.keys.has('AltRight') ? RUN_SPEED : WALK_SPEED
+    const velocity = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? RUN_SPEED : WALK_SPEED
     this.speed = moving ? velocity : 0
     this.desired.multiplyScalar(moving ? velocity * delta : 0)
     const moved = rapierWorld.moveCharacter(this.position, this.desired, delta)
@@ -182,7 +190,7 @@ export class FpsController {
 
     const peekTarget = this.keys.has('KeyC') && !this.introOverview ? 1 : 0
     this.peek += (peekTarget - this.peek) * (1 - Math.exp(-12 * delta))
-    this.slowMoActive = (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) && this.slowMoEnergy > 0
+    if (this.introOverview) this.slowMoActive = false
     if (this.slowMoActive) {
       this.slowMoEnergy = Math.max(0, this.slowMoEnergy - delta / 3.5)
       if (this.slowMoEnergy === 0) this.slowMoActive = false
@@ -193,10 +201,21 @@ export class FpsController {
 
   private updateCamera(_dt: number): void {
     const bob = this.reducedMotion ? 0 : Math.sin(this.elapsed * 10) * Math.min(1, this.speed / WALK_SPEED) * .014
-    // Holding C genuinely rises above the 4-row battlement and leans forward over the wall foot.
-    this.eye.set(0, EYE_HEIGHT + this.peek * PEEK_DELTA_Y + bob, -this.peek * .65)
-    this.eye.applyAxisAngle(T.Object3D.DEFAULT_UP, this.euler.y)
-    this.camera.position.copy(this.position).add(this.eye)
+    const baseY = this.position.y + EYE_HEIGHT
+    const peekY = Math.max(baseY + 1.2, WALL_TOP_Y + .72)
+    const eyeY = T.MathUtils.lerp(baseY, peekY, this.peek) + bob
+    // Holding C rises above the 4-row battlement and leans out past the outer parapet edge.
+    const nearWall = this.position.z <= wallZ + 2.8
+    const targetZ = nearWall
+      ? Math.min(this.position.z - .85, wallZ - WALL_DEPTH * .5 - .35)
+      : this.position.z - Math.cos(this.euler.y) * .85
+    const targetX = this.position.x - Math.sin(this.euler.y) * (nearWall ? .35 : .85)
+    this.eye.set(
+      T.MathUtils.lerp(this.position.x, targetX, this.peek),
+      eyeY,
+      T.MathUtils.lerp(this.position.z, targetZ, this.peek)
+    )
+    this.camera.position.copy(this.eye)
     const viewEuler = this.euler.clone()
     viewEuler.x = T.MathUtils.clamp(viewEuler.x + this.peek * PEEK_PITCH_BIAS, -MAX_PITCH, MAX_PITCH)
     const shake = this.reducedMotion ? 0 : this.trauma * this.trauma
@@ -220,30 +239,41 @@ export class FpsController {
     if (this.isLocked) this.euler.setFromQuaternion(this.camera.quaternion, 'YXZ')
   }
   private onPointerDown = (event: PointerEvent): void => {
-    if (this.isLocked || (event.button !== 0 && event.button !== 2 && event.pointerType !== 'touch')) return
+    if (!this.enabled || this.isLocked || (event.button !== 0 && event.button !== 2 && event.pointerType !== 'touch')) return
     this.dragging = true
     this.dragMoved = false
-    this.dragPointer = event.pointerId
+    this.dragPointer = event.pointerId ?? 0
+    this.dragButton = event.button
     this.dragStartX = this.lastX = event.clientX
     this.dragStartY = this.lastY = event.clientY
-    try {this.domElement.setPointerCapture(event.pointerId)} catch { /* optional in synthetic events */ }
+    try {this.domElement.setPointerCapture(this.dragPointer)} catch { /* optional in synthetic events */ }
   }
   private onPointerMove = (event: PointerEvent): void => {
-    if (!this.dragging || event.pointerId !== this.dragPointer || this.isLocked) return
-    if (!this.dragMoved && Math.hypot(event.clientX - this.dragStartX, event.clientY - this.dragStartY) < 6) return
+    if (event === this.lastMoveEvent) return
+    this.lastMoveEvent = event
+    if (!this.enabled || !this.dragging || (event.pointerId ?? 0) !== this.dragPointer || this.isLocked) return
+    const threshold = this.dragButton === 2 ? 6 : 8
+    if (!this.dragMoved && Math.hypot(event.clientX - this.dragStartX, event.clientY - this.dragStartY) < threshold) return
     this.dragMoved = true
     this.hasInteractedUnlocked = true
-    const sensitivity = event.pointerType === 'touch' ? .0042 : .0032
+    const sensitivity = .0056
     this.setYawPitch(this.euler.y - (event.clientX - this.lastX) * sensitivity,
       this.euler.x - (event.clientY - this.lastY) * sensitivity)
     this.lastX = event.clientX; this.lastY = event.clientY
   }
   private onPointerUp = (event: PointerEvent): void => {
-    if (event.pointerId === this.dragPointer) {this.dragging = false; this.dragPointer = -1}
+    if ((event.pointerId ?? 0) === this.dragPointer) {this.dragging = false; this.dragPointer = -1; this.dragButton = -1}
   }
   private onKeyDown = (event: KeyboardEvent): void => {
-    this.keys.add(event.code)
-    if (event.code === 'Tab' && !event.repeat) {
+    if (!this.enabled) return
+    if (typeof document !== 'undefined' && document.querySelector('dialog[open]')) return
+    const code = event.code || event.key
+    this.keys.add(code)
+    if (code === 'KeyQ' && !event.repeat && !this.introOverview) {
+      if (this.slowMoActive) this.slowMoActive = false
+      else if (this.slowMoEnergy > .08) this.slowMoActive = true
+    }
+    if (code === 'Tab' && !event.repeat) {
       this.tabDownAt = performance.now()
       if (!this.tacticalMode) {
         this.tacticalMode = true
@@ -252,11 +282,12 @@ export class FpsController {
         this.tabOpenedThisPress = false
       }
     }
-    if (event.code === 'Tab' || event.code.startsWith('Arrow') || event.code === 'Space') event.preventDefault()
+    if (code === 'Tab' || code.startsWith('Arrow') || code === 'Space') event.preventDefault()
   }
   private onKeyUp = (event: KeyboardEvent): void => {
-    this.keys.delete(event.code)
-    if (event.code === 'Tab') {
+    const code = event.code || event.key
+    this.keys.delete(code)
+    if (code === 'Tab') {
       const heldMs = performance.now() - this.tabDownAt
       if (heldMs >= 220 || !this.tabOpenedThisPress) {
         this.tacticalMode = false
@@ -284,6 +315,9 @@ export class FpsController {
     this.domElement.removeEventListener('pointerup', this.onPointerUp)
     this.domElement.removeEventListener('pointercancel', this.onPointerUp)
     if (typeof window !== 'undefined') {
+      window.removeEventListener('pointermove', this.onPointerMove)
+      window.removeEventListener('pointerup', this.onPointerUp)
+      window.removeEventListener('pointercancel', this.onPointerUp)
       window.removeEventListener('keydown', this.onKeyDown)
       window.removeEventListener('keyup', this.onKeyUp)
       window.removeEventListener('blur', this.onBlur)

@@ -41,6 +41,7 @@ export interface Enemy extends Spawn {
   armorCrack?: number
   insideProgress?: number
   attackTimer?: number
+  intruderCounted?: boolean
 }
 export interface Input {
   aim: Road
@@ -61,7 +62,7 @@ export interface BattleOptions {
   structuralMode?: boolean
   elements?: Record<string, Element>
 }
-export type Perk = 'shards' | 'double' | 'salvage'
+export type Perk = 'shards' | 'double' | 'salvage' | 'overhang_heavy' | 'pierce_bolt' | 'blaze_oil' | 'mason_kit'
 export interface Flight {load: Load; target: Enemy; start: number; duration: number; combo: boolean; sling?: boolean; echo?: boolean}
 export interface Effect {
   kind:
@@ -129,6 +130,7 @@ export class Battle {
   bestCombo = 0
   crashed = 0
   bossPhase2 = false
+  intruderBreaches = 0
   laneStats: [{crashed: number; lost: number; breaches: number}, {crashed: number; lost: number; breaches: number}, {crashed: number; lost: number; breaches: number}] = [
     {crashed: 0, lost: 0, breaches: 0},
     {crashed: 0, lost: 0, breaches: 0},
@@ -174,6 +176,7 @@ export class Battle {
     }
     this.structuralMode = !!opts.structuralMode || template !== 'standard' || Object.keys(opts.elements ?? {}).length > 0
     this.tacticalMode = this.structuralMode
+    if (this.structuralMode && this.perks.includes('mason_kit')) this.reserve += 2
     if (template !== 'standard') {
       // Templates may pre-cut a reserved loophole; keep Wall and structure in lockstep.
       syncWallFromStructure(this.wall, this.structure)
@@ -240,24 +243,48 @@ export class Battle {
   private visual(kind: Effect['kind'], at: Position, from?: Position, delay = 0) {
     this.effects.push({kind, at: {...at}, from: from && {...from}, frame: this.frame + delay})
   }
-  private hit(e: Enemy, damage: number, delay = 0, opts?: {source?: DamageSource; raw?: boolean; ignoreShield?: boolean}) {
+  private hit(e: Enemy, damage: number, delay = 0, opts?: {source?: DamageSource; raw?: boolean; ignoreShield?: boolean; weapon?: WeaponId}) {
     if (e.hp <= 0) return
+    const ironShield = this.structuralMode && e.kind === 'king' && !e.summoner &&
+      e.hp > Math.floor(health.king * .6) && (e.armorCrack ?? 0) <= 0 &&
+      opts?.source !== 'collapse' && opts?.weapon !== 'mortar'
+    if (ironShield) {
+      damage = Math.max(1, Math.round(damage * .35))
+      this.effects.push({kind: 'block', at: {...e}, frame: this.frame + delay})
+    }
     if (!opts?.raw && e.kind === 'king' && (e.armorCrack ?? 0) > 0) damage *= 1.5
     this.stats.damage += Math.min(e.hp, damage)
     if (!opts?.ignoreShield) e.shield = false
     e.hp -= damage
     e.blink = 8
     this.effects.push({kind: 'hit', at: {...e}, frame: this.frame + delay, damage, fatal: e.hp <= 0})
-    if (e.kind === 'king' && !this.bossPhase2 && e.hp > 0 && e.hp <= Math.floor(health.king / 2)) {
+    const phase2At = this.structuralMode ? Math.floor(health.king * .6) : Math.floor(health.king / 2)
+    if (e.kind === 'king' && !this.bossPhase2 && e.hp > 0 && e.hp <= phase2At) {
       this.bossPhase2 = true
-      e.stun = Math.max(e.stun, 30)
+      e.stun = Math.max(e.stun, this.structuralMode ? 36 : 30)
       this.effects.push({kind: 'phase', at: {...e}, frame: this.frame + delay})
+      if (this.structuralMode && !e.summoner) {
+        // Splice summoned flank runners at `cursor` so pending waves are never skipped
+        // and the newly spawned runners can never be re-spawned at the schedule tail.
+        for (const lane of [0, 2] as const) {
+          const spec: Spawn = {lane, time: this.seconds, progress: .12, offset: 0, kind: 'runner', summoned: true}
+          this.schedule.splice(this.cursor, 0, spec)
+          this.cursor++
+          this.enemies.push(this.makeEnemy(spec))
+        }
+      }
     }
     if (e.hp <= 0) {
       this.stats.kills++
-      if (opts?.source === 'collapse') this.tacticalStats.crushed++
+      if (opts?.source === 'collapse') {
+        this.tacticalStats.crushed++
+        this.reserve += 1
+        if (this.structuralMode && this.perks.includes('overhang_heavy')) this.reserve += 1
+      }
       if (opts?.source === 'weapon') this.tacticalStats.weaponKills++
-      if (e.phase === 'inside') this.tacticalStats.intruders++
+      if (this.structuralMode && (e.kind === 'ram' || e.kind === 'king')) {
+        this.reserve += 1
+      }
       if (e.summoner) {
         for (let i = this.schedule.length - 1; i >= this.cursor; i--)
           if (this.schedule[i].summoned) this.schedule.splice(i, 1)
@@ -313,6 +340,10 @@ export class Battle {
     const target = f.target.hp > 0 ? f.target : this.target(f.target.lane, f.target.progress)
     if (!target) {this.visual('burst', f.target); return}
     const {base, extra} = recipe(f.load.bricks)
+    if (this.structuralMode && target.shield) {
+      this.visual('block', target)
+      return
+    }
     if (target.shield && !f.combo && base !== 'heavy' && base !== 'bomb') {
       target.shield = false
       this.visual('block', target)
@@ -452,17 +483,22 @@ export class Battle {
     const cluster = p.cluster
     const strikesField = cluster.direction === 'outward' || cluster.direction === 'vertical'
     if (strikesField) {
+      const center = (cluster.minProgress + cluster.maxProgress) / 2
+      const halfWidth = (cluster.maxProgress - cluster.minProgress) *
+        (this.structuralMode && this.perks.includes('overhang_heavy') ? 1.18 : 1) / 2
+      const minProgress = Math.max(0, center - halfWidth)
+      const maxProgress = Math.min(1, center + halfWidth)
       const inZone = this.enemies.filter(e =>
         e.lane === cluster.lane &&
         e.phase !== 'inside' &&
-        e.progress >= cluster.minProgress - 1e-6 &&
-        e.progress <= cluster.maxProgress + 1e-6
+        e.progress >= minProgress - 1e-6 &&
+        e.progress <= maxProgress + 1e-6
       )
       for (const e of inZone) {
         if (e.hp <= 0) continue
-        // Falling masonry hits the whole crush zone and ignores shields; the king takes 35%.
-        const damage = e.kind === 'king' ? Math.max(1, Math.round(cluster.damage * 0.35)) : cluster.damage
-        this.hit(e, damage, 0, {source: 'collapse', raw: true, ignoreShield: true})
+        // Falling masonry ignores the iron shield and cracks it for follow-up fire.
+        const damage = e.kind === 'king' ? Math.max(1, Math.round(cluster.damage * 0.65)) : cluster.damage
+        this.hit(e, damage, 0, {source: 'collapse', raw: true})
         if (e.hp > 0) {
           e.stun = Math.max(e.stun, collapseStun)
           if (e.kind === 'king') e.armorCrack = Math.max(e.armorCrack ?? 0, armorCrackTicks)
@@ -470,8 +506,8 @@ export class Battle {
       }
       this.rubbleZones.push({
         lane: cluster.lane,
-        minProgress: cluster.minProgress,
-        maxProgress: cluster.maxProgress,
+        minProgress,
+        maxProgress,
         untilFrame: this.frame + rubbleTicks,
         kind: 'rubble',
         startFrame: this.frame
@@ -487,6 +523,11 @@ export class Battle {
     this.pendingCollapses = this.pendingCollapses.filter(x => x !== p)
   }
 
+  weaponCooldown(id: WeaponId): number {
+    return WEAPON_SPECS[id].cooldownTicks -
+      (this.structuralMode && id === 'ballista' && this.perks.includes('pierce_bolt') ? 24 : 0)
+  }
+
   fireHeavyWeapon(lane: Road, id: WeaponId): boolean {
     if (this.result !== 'playing') return false
     this.tacticalMode = true
@@ -497,33 +538,49 @@ export class Battle {
     if (this.frame < this.weaponReady[id]) return false
     if (this.reserve < spec.reserveCost) return false
     this.reserve -= spec.reserveCost
-    this.weaponReady[id] = this.frame + spec.cooldownTicks
+    this.weaponReady[id] = this.frame + this.weaponCooldown(id)
     const at = (progress: number): Position => ({lane, progress, offset: 0})
+    const blaze = this.structuralMode && this.perks.includes('blaze_oil')
+    const burnTicks = rubbleTicks + (blaze ? 3 * hz : 0)
+    const impactBonus = blaze ? 1 : 0
 
     if (id === 'ballista') {
       this.effects.push({kind: 'ballista', at: at(.62), frame: this.frame, weapon: id})
-      const targets = this.enemies.filter(e => e.lane === lane && e.phase !== 'inside').sort((a, b) => b.progress - a.progress)
-      for (const e of targets) this.hit(e, 4, 0, {source: 'weapon'})
+      const priority = (e: Enemy): number =>
+        (e.kind === 'sapper' || e.kind === 'mantlet' || e.kind === 'ram' || e.kind === 'king' || !!e.shield) ? 1 : 0
+      const targets = this.enemies
+        .filter(e => e.lane === lane && e.phase !== 'inside')
+        .sort((a, b) => priority(b) - priority(a) || b.progress - a.progress)
+        .slice(0, this.structuralMode && this.perks.includes('pierce_bolt') ? 3 : 2)
+      for (const e of targets) this.hit(e, 4, 0, {source: 'weapon', weapon: id})
     } else if (id === 'oil') {
       this.effects.push({kind: 'oil', at: at(.9), frame: this.frame, weapon: id})
       this.rubbleZones.push({
         lane,
-        minProgress: .72,
+        minProgress: .65,
         maxProgress: 1,
-        untilFrame: this.frame + rubbleTicks,
+        untilFrame: this.frame + burnTicks,
         kind: 'oil',
         startFrame: this.frame
       })
       const targets = this.enemies
-        .filter(e => e.lane === lane && e.phase !== 'inside' && e.progress >= .72 - 1e-9 && e.progress <= 1 + 1e-9)
+        .filter(e => e.lane === lane && e.phase !== 'inside' && e.progress >= .65 - 1e-9 && e.progress <= 1 + 1e-9)
         .sort((a, b) => b.progress - a.progress)
-      for (const e of targets) this.hit(e, 2, 0, {source: 'weapon'})
+      for (const e of targets) this.hit(e, 3 + impactBonus, 0, {source: 'weapon', ignoreShield: true, weapon: id})
     } else if (id === 'fire_lance') {
       this.effects.push({kind: 'flame', at: at(.78), frame: this.frame, weapon: id})
+      this.rubbleZones.push({
+        lane,
+        minProgress: .45,
+        maxProgress: 1,
+        untilFrame: this.frame + burnTicks,
+        kind: 'oil',
+        startFrame: this.frame
+      })
       const targets = this.enemies
-        .filter(e => e.lane === lane && e.phase !== 'inside' && e.progress >= .55 - 1e-9 && e.progress <= 1 + 1e-9)
+        .filter(e => e.lane === lane && e.phase !== 'inside' && e.progress >= .45 - 1e-9 && e.progress <= 1 + 1e-9)
         .sort((a, b) => b.progress - a.progress)
-      for (const e of targets) this.hit(e, 3, 0, {source: 'weapon'})
+      for (const e of targets) this.hit(e, 4 + impactBonus, 0, {source: 'weapon', weapon: id})
       const charges: BrickCoord[] = []
       const section = this.structure[lane]
       for (let col = 0; col < section.cols; col++) {
@@ -540,26 +597,27 @@ export class Battle {
       if (candidates.length) {
         let best = -1
         for (const c of candidates) {
-          const density = laneEnemies.filter(e => Math.abs(e.progress - c.progress) <= .26).length
+          const density = laneEnemies.filter(e => Math.abs(e.progress - c.progress) <= .30).length
           if (density > best) {best = density; anchor = c.progress}
         }
       }
       this.effects.push({kind: 'mortar', at: at(anchor), frame: this.frame, weapon: id})
       const targets = laneEnemies
-        .filter(e => Math.abs(e.progress - anchor) <= .26)
+        .filter(e => Math.abs(e.progress - anchor) <= .30)
         .sort((a, b) => b.progress - a.progress)
       for (const e of targets) {
-        this.hit(e, 4, 0, {source: 'weapon'})
+        this.hit(e, 5, 0, {source: 'weapon', weapon: id})
         if (e.hp > 0) {
-          e.progress = Math.max(0, e.progress - .18)
-          e.stun = Math.max(e.stun, 60)
+          if (this.structuralMode && e.kind === 'king') e.armorCrack = Math.max(e.armorCrack ?? 0, armorCrackTicks)
+          e.progress = Math.max(0, e.progress - .22)
+          e.stun = Math.max(e.stun, 75)
           this.visual('push', e)
         }
       }
       this.rubbleZones.push({
         lane,
-        minProgress: Math.max(0, anchor - .26),
-        maxProgress: Math.min(1, anchor + .26),
+        minProgress: Math.max(0, anchor - .30),
+        maxProgress: Math.min(1, anchor + .30),
         untilFrame: this.frame + rubbleTicks,
         kind: 'crater',
         startFrame: this.frame
@@ -581,11 +639,15 @@ export class Battle {
     this.tacticalMode = true
     this.reconcile()
     if (this.reserve <= 0) return false
+    const breachRisk = this.structuralMode && this.laneBreachRisk(coord.lane)
     if (!repairBrickAt(this.structure, coord, 'stone', 'plain')) return false
     this.reserve--
     syncWallFromStructure(this.wall, this.structure)
     this.breachCache = undefined
     this.tacticalStats.repairs++
+    // Alternate qualifying refunds: exactly 50% over a repair sequence while
+    // keeping the fixed-step simulation and replays fully deterministic.
+    if (breachRisk && this.perks.includes('mason_kit') && this.tacticalStats.repairs % 2 === 0) this.reserve++
     this.effects.push({kind: 'repair', at: this.coordPosition(coord), frame: this.frame, coord: {...coord}})
     return true
   }
@@ -611,7 +673,16 @@ export class Battle {
 
   getPreview(coord: BrickCoord): CollapsePreview {
     this.reconcile()
-    return previewCollapse(this.structure, coord)
+    const preview = previewCollapse(this.structure, coord)
+    if (this.structuralMode && this.perks.includes('overhang_heavy')) {
+      for (const cluster of preview.clusters) {
+        const center = (cluster.minProgress + cluster.maxProgress) / 2
+        const halfWidth = (cluster.maxProgress - cluster.minProgress) * 1.18 / 2
+        cluster.minProgress = Math.max(0, center - halfWidth)
+        cluster.maxProgress = Math.min(1, center + halfWidth)
+      }
+    }
+    return preview
   }
 
   private laneBreachRisk(lane: Road) {
@@ -680,11 +751,14 @@ export class Battle {
   }
 
   private slowFactor(e: Enemy) {
+    let factor = 1
     for (const z of this.rubbleZones) {
       if (z.lane !== e.lane || z.untilFrame <= this.frame) continue
-      if (e.progress >= z.minProgress && e.progress <= z.maxProgress) return .65
+      if (e.progress >= z.minProgress && e.progress <= z.maxProgress) {
+        factor = Math.min(factor, z.kind === 'oil' ? .55 : .65)
+      }
     }
-    return 1
+    return factor
   }
 
   private burnZones() {
@@ -697,9 +771,15 @@ export class Battle {
       for (const e of [...this.enemies]) {
         if (e.lane !== z.lane || e.phase === 'inside' || e.hp <= 0) continue
         if (e.progress < z.minProgress || e.progress > z.maxProgress) continue
-        this.hit(e, 1, 0, {source: 'weapon'})
+        this.hit(e, 1, 0, {source: 'weapon', ignoreShield: true})
       }
     }
+  }
+
+  private countIntruder(e: Enemy): void {
+    if (e.intruderCounted) return
+    e.intruderCounted = true
+    this.tacticalStats.intruders++
   }
 
   private march() {
@@ -711,6 +791,8 @@ export class Battle {
         if (e.stun) {e.stun--; continue}
         e.insideProgress = (e.insideProgress ?? 0) + 1 / insideTicks
         if (e.insideProgress < 1) continue
+        this.countIntruder(e)
+        this.intruderBreaches++
         this.gate--
         this.stats.breaches++
         this.laneStats[e.lane].breaches++
@@ -736,7 +818,8 @@ export class Battle {
       }
 
       const slow = this.slowFactor(e)
-      const step = (1 / (approach[e.kind] * hz)) * slow
+      const phaseSpeed = this.structuralMode && e.kind === 'king' && this.bossPhase2 ? 1.25 : 1
+      const step = (1 / (approach[e.kind] * hz)) * slow * phaseSpeed
 
       if (e.kind === 'sapper' || e.kind === 'mantlet') {
         const stop = e.kind === 'sapper' ? .58 : .42
@@ -790,6 +873,7 @@ export class Battle {
         e.phase = 'inside'
         e.insideProgress = 0
         e.progress = 1
+        this.countIntruder(e)
         this.visual('intrude', e)
         continue
       }
@@ -886,16 +970,18 @@ export class Battle {
       if (f.combo) this.bestCombo = Math.max(this.bestCombo, this.stats.kills - kills)
     }
     this.flights = this.flights.filter(f => this.frame < f.start + f.duration)
-    if (input.fire) {
-      this.controls.firing++
-      if (!this.enemies.some(e => e.lane === input.aim)) this.controls.empty++
-    }
-    const combo = !!input.combo && this.frame >= this.nextCombo
-    if (combo || input.fire && this.frame >= this.nextFire) {
-      const e = combo && input.targetKing
-        ? this.enemies.find(enemy => enemy.kind === 'king' && enemy.lane === input.aim)
-        : this.target(input.aim, input.depth, input.offset)
-      if (e) this.shoot(e, combo)
+    if (!this.structuralMode) {
+      if (input.fire) {
+        this.controls.firing++
+        if (!this.enemies.some(e => e.lane === input.aim)) this.controls.empty++
+      }
+      const combo = !!input.combo && this.frame >= this.nextCombo
+      if (combo || input.fire && this.frame >= this.nextFire) {
+        const e = combo && input.targetKing
+          ? this.enemies.find(enemy => enemy.kind === 'king' && enemy.lane === input.aim)
+          : this.target(input.aim, input.depth, input.offset)
+        if (e) this.shoot(e, combo)
+      }
     }
     this.burnZones()
     this.march()

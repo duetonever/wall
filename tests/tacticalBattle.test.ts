@@ -62,6 +62,7 @@ describe('M1-B 结构战术接入', () => {
       battle.tick(input)
       if (battle.effects.some(e => e.kind === 'crack')) sawCrack = true
       if (battle.effects.some(e => e.kind === 'ballista')) sawBallista = true
+      if (shot && !battle.enemies.some(e => e.kind === 'mantlet' || e.kind === 'sapper')) break
     }
 
     expect(pulled).toBe(true)
@@ -71,8 +72,7 @@ describe('M1-B 结构战术接入', () => {
     expect(battle.tacticalStats.collapses).toBeGreaterThanOrEqual(1)
     expect(battle.tacticalStats.crushed).toBeGreaterThanOrEqual(3)
     expect(battle.tacticalStats.weaponKills).toBeGreaterThanOrEqual(2)
-    expect(battle.enemies.some(e => e.kind === 'mantlet')).toBe(false)
-    expect(battle.enemies.some(e => e.kind === 'sapper')).toBe(false)
+    expect(battle.enemies.some(e => (e.kind === 'mantlet' || e.kind === 'sapper') && e.time <= 6.2)).toBe(false)
   })
 
   it('攻城锤撞悬挑时引爆结构自爆坍塌并被砸毁', () => {
@@ -129,10 +129,10 @@ describe('M1-B 结构战术接入', () => {
       battle.tick({aim: 0})
     }
 
-    // First runner was killed inside the walls.
+    // First runner was killed inside the walls; second runner also entered inside before t=220.
     expect(cleared).toBe(true)
     expect(sawIntrude).toBe(true)
-    expect(battle.tacticalStats.intruders).toBe(1)
+    expect(battle.tacticalStats.intruders).toBe(2)
     expect(battle.stats.kills).toBe(1)
 
     // Let the second runner slip through and reach the inner keep.
@@ -166,12 +166,14 @@ describe('M1-B 结构战术接入', () => {
       const king = battle.enemies.find(e => e.kind === 'king')!
       const hpBefore = king.hp
       expect(battle.fireHeavyWeapon(0, 'oil')).toBe(true)
-      expect(king.hp).toBe(hpBefore - 2)
+      // Iron-Crowned King Phase 1 shield reduces direct non-mortar/non-collapse oil impact by 65% (3 -> 1) and emits 'block'.
+      expect(king.hp).toBe(hpBefore - 1)
+      expect(battle.effects.some(e => e.kind === 'block')).toBe(true)
       expect(battle.effects.some(e => e.kind === 'oil')).toBe(true)
       expect(battle.rubbleZones.some(z => z.kind === 'oil' && z.lane === 0)).toBe(true)
 
       for (let t = 0; t < 61; t++) battle.tick({aim: 0})
-      expect(king.hp).toBeLessThan(hpBefore - 2)
+      expect(king.hp).toBeLessThan(hpBefore - 1)
       expect(battle.fireHeavyWeapon(0, 'oil')).toBe(false)
     }
 
@@ -200,8 +202,9 @@ describe('M1-B 结构战术接入', () => {
       const kingHp = king.hp
       const reserve = battle.reserve
       expect(battle.fireHeavyWeapon(0, 'fire_lance')).toBe(true)
-      expect(battle.reserve).toBe(reserve - 1)
-      expect(king.hp).toBe(kingHp - 3)
+      expect(battle.reserve).toBe(reserve)
+      // Direct flame is also reduced by the Phase-1 iron shield (4 -> 1).
+      expect(king.hp).toBe(kingHp - 1)
       expect(battle.enemies.some(e => e.kind === 'guard' && e.progress > .65 && e.progress < .75)).toBe(false)
       expect(battle.enemies.some(e => e.kind === 'guard' && e.progress < .3)).toBe(true)
       expect(battle.tacticalStats.weaponKills).toBeGreaterThanOrEqual(1)
@@ -211,7 +214,7 @@ describe('M1-B 结构战术接入', () => {
       expect(battle.structure[0].cells[4][1]?.element).not.toBe('charge')
     }
 
-    // Mortar: a 3x2 top opening unlocks it; densest cluster takes 4 damage, stun, knockback and crater.
+    // Mortar: a 3x2 top opening unlocks it; densest cluster takes 5 damage, stun >= 75, knockback 0.22 and crater.
     {
       const battle = new Battle(
         fullWall(),
@@ -240,9 +243,9 @@ describe('M1-B 结构战术接入', () => {
       const resolved = (() => {
         expect(battle.fireHeavyWeapon(0, 'mortar')).toBe(true)
         expect(battle.effects.some(e => e.kind === 'mortar')).toBe(true)
-        expect(king.hp).toBe(18)
-        expect(king.progress).toBeLessThan(.45)
-        expect(king.stun).toBeGreaterThanOrEqual(60)
+        expect(king.hp).toBe(17)
+        expect(king.progress).toBeLessThan(.40)
+        expect(king.stun).toBeGreaterThanOrEqual(75)
         expect(battle.rubbleZones.some(z => z.kind === 'crater' && z.lane === 0)).toBe(true)
         expect(battle.tacticalStats.weaponKills).toBeGreaterThanOrEqual(2)
         const far = battle.enemies.find(e => e.kind === 'guard' && e.progress < .3)
@@ -502,11 +505,316 @@ describe('M1-B 结构战术接入', () => {
       const fps2OpeningSkulls = fpsStages[1].filter(s => s.time === 0 && s.kind === 'skull')
       expect(fps2OpeningSkulls.every(s => s.progress === .55)).toBe(true)
       for (const stage of fpsStages) {
-        const shieldedGuards = stage.filter(s => s.kind === 'guard' && s.shield)
-        expect(shieldedGuards.length).toBeLessThanOrEqual(3)
+        const guards = stage.filter(s => s.kind === 'guard')
+        expect(guards.length).toBeGreaterThan(0)
+        expect(guards.every(s => s.shield)).toBe(true)
       }
-      expect(fpsStages[2].filter(s => s.kind === 'guard' && !s.shield).length).toBeGreaterThan(0)
-      expect(fpsStages[3].filter(s => s.kind === 'guard' && !s.shield).length).toBeGreaterThan(0)
     }
+  })
+
+  it('M1 核心平衡：禁用 2D 旁路、普通石砖不破盾、床弩限 2 目标优先级、坍塌与重型击杀奖备砖', () => {
+    // 1. structuralMode ignores input.fire and input.combo
+    {
+      const battle = new Battle(
+        fullWall(),
+        [{lane: 1, time: 0, progress: .4, kind: 'skull', offset: 0}],
+        5, 0, [], {structuralMode: true}
+      )
+      for (let i = 0; i < 60; i++) battle.tick({aim: 1, fire: true, combo: true})
+      expect(battle.stats.throws).toBe(0)
+      expect(battle.stats.combos).toBe(0)
+      expect(battle.flights).toHaveLength(0)
+    }
+
+    // 2. Single brick pull throw deals 0 dmg and does NOT strip shield in structuralMode
+    {
+      const battle = new Battle(
+        fullWall(),
+        [{lane: 1, time: 0, progress: .5, kind: 'guard', shield: true, offset: 0}],
+        5, 0, [], {structuralMode: true}
+      )
+      battle.tick({aim: 1})
+      expect(battle.pullBrick({lane: 1, col: 2, row: 3}, 1, 'player')).toBe(true)
+      for (let i = 0; i < 25; i++) battle.tick({aim: 1})
+      const guard = battle.enemies[0]!
+      expect(guard.hp).toBe(2)
+      expect(guard.shield).toBe(true)
+      expect(battle.effects.some(e => e.kind === 'block')).toBe(true)
+    }
+
+    // 3. Ballista hits at most 2 targets, prioritizing siege/shielded units first and stripping shields
+    {
+      const battle = new Battle(
+        fullWall(),
+        [
+          {lane: 0, time: 0, progress: .8, kind: 'skull', offset: 0},
+          {lane: 0, time: 0, progress: .4, kind: 'sapper', shield: true, offset: 0},
+          {lane: 0, time: 0, progress: .5, kind: 'mantlet', shield: true, offset: 0}
+        ],
+        5, 0, [], {structuralMode: true}
+      )
+      carve(battle, [{lane: 0, col: 2, row: 1}, {lane: 0, col: 2, row: 2}])
+      battle.tick({aim: 0})
+      expect(battle.fireHeavyWeapon(0, 'ballista')).toBe(true)
+      // Skull at 0.8 was skipped in favor of mantlet (0.5) and sapper (0.4); both killed (4 dmg) leaving skull untouched.
+      expect(battle.enemies.some(e => e.kind === 'skull')).toBe(true)
+      expect(battle.enemies.some(e => e.kind === 'sapper')).toBe(false)
+      expect(battle.enemies.some(e => e.kind === 'mantlet')).toBe(false)
+      expect(battle.enemies).toHaveLength(1)
+    }
+
+    // 4. Collapse kill awards +1 reserve; ram/king kill awards +1 reserve; king takes 65% collapse dmg
+    {
+      const battle = new Battle(
+        fullWall(),
+        [
+          {lane: 1, time: 0, progress: .85, kind: 'guard', shield: true, offset: 0},
+          {lane: 1, time: 0, progress: .85, kind: 'king', offset: 0}
+        ],
+        5, 0, [], {template: 'overhang_trap', structuralMode: true}
+      )
+      battle.tick({aim: 1})
+      expect(battle.pullBrick({lane: 1, col: 2, row: 1}, 1, 'player')).toBe(true)
+      for (let i = 0; i < 30; i++) battle.tick({aim: 1})
+      expect(battle.tacticalStats.crushed).toBe(1)
+      expect(battle.reserve).toBe(1)
+      const king = battle.enemies.find(e => e.kind === 'king')!
+      // overhang_trap col 2 rows 2+3 = 15 dmg; 65% = Math.round(9.75) = 10 -> 22 - 10 = 12
+      expect(king.hp).toBe(12)
+      expect(king.armorCrack).toBeGreaterThan(0)
+      expect(battle.bossPhase2).toBe(true)
+    }
+  })
+
+  it('败北诊断优先播报突入马道与破门，并拆分撞墙与破门统计', async () => {
+    const prevDoc = (globalThis as {document?: unknown}).document
+    const dialog = {
+      className: '',
+      innerHTML: '',
+      open: false,
+      scrollTop: 0,
+      showModal() {this.open = true},
+      focus() {},
+      close() {this.open = false}
+    }
+    const prevBody = (globalThis as {document?: {body?: unknown}}).document?.body
+    ;(globalThis as {document?: unknown}).document = {
+      getElementById: () => dialog,
+      body: {classList: {add() {}, remove() {}}}
+    }
+    try {
+      const {endPanel} = await import('../src/siege/panels')
+      const run = new Campaign(45, false, true)
+      run.battle.tacticalStats.collapses = 0
+      run.battle.tacticalStats.intruders = 1
+      run.battle.intruderBreaches = 1
+      run.battle.stats.breaches = 5
+      run.battle.crashed = 7
+      run.battle.gate = 0
+      run.battle.result = 'lost'
+      endPanel(run)
+      expect(dialog.innerHTML).toContain('突入马道')
+      expect(dialog.innerHTML).not.toContain('尚未触发「外塌倒塌」')
+      expect(dialog.innerHTML).toContain('撞墙 <b>2</b>')
+      expect(dialog.innerHTML).toContain('破门 <b>5</b>')
+      // A runner that entered but was cleared must not be blamed for a later,
+      // unrelated wall breach; only an actual inside gate breach takes priority.
+      run.battle.intruderBreaches = 0
+      endPanel(run)
+      expect(dialog.innerHTML).not.toContain('突入马道')
+    } finally {
+      if (prevDoc === undefined) delete (globalThis as {document?: unknown}).document
+      else (globalThis as {document?: unknown}).document = prevDoc
+      void prevBody
+    }
+  })
+
+  it('M4 两阶段铁冠王：一阶段举盾减伤、臼炮破盾 10 秒 1.5x 易伤、二阶段狂暴召唤两翼快兵并保持守恒', () => {
+    const battle = new Battle(
+      fullWall(),
+      [{lane: 1, time: 0, progress: .65, kind: 'king', offset: 0}],
+      5, 4, [], {structuralMode: true}
+    )
+    // Open a 3x3 breach on lane 1 so both ballista and mortar are unlocked.
+    carve(battle, [
+      {lane: 1, col: 1, row: 0}, {lane: 1, col: 2, row: 0}, {lane: 1, col: 3, row: 0},
+      {lane: 1, col: 1, row: 1}, {lane: 1, col: 2, row: 1}, {lane: 1, col: 3, row: 1},
+      {lane: 1, col: 1, row: 2}, {lane: 1, col: 2, row: 2}, {lane: 1, col: 3, row: 2}
+    ])
+    battle.tick({aim: 1})
+    const king = battle.enemies.find(e => e.kind === 'king')!
+    const startHp = king.hp
+
+    // Phase 1: direct ballista hit is mitigated by iron shield (4 -> 1).
+    expect(battle.fireHeavyWeapon(1, 'ballista')).toBe(true)
+    expect(king.hp).toBe(startHp - 1)
+    expect(battle.effects.some(e => e.kind === 'block')).toBe(true)
+
+    // Mortar ignores the iron shield, deals its full 5 damage, and opens a 600-tick crack window.
+    expect(battle.fireHeavyWeapon(1, 'mortar')).toBe(true)
+    expect(king.armorCrack).toBe(600)
+    expect(king.hp).toBe(startHp - 6)
+
+    // Wait out ballista cooldown, then strike during armorCrack -> 4 * 1.5 = 6 damage, pushing <= 60% HP into Phase 2!
+    for (let t = 0; t < 165; t++) battle.tick({aim: 1})
+    expect(battle.fireHeavyWeapon(1, 'ballista')).toBe(true)
+    expect(battle.bossPhase2).toBe(true)
+    expect(battle.effects.some(e => e.kind === 'phase')).toBe(true)
+    // Flanking runners summoned on left (0) and right (2) lanes with conservation preserved.
+    expect(battle.enemies.some(e => e.kind === 'runner' && e.lane === 0)).toBe(true)
+    expect(battle.enemies.some(e => e.kind === 'runner' && e.lane === 2)).toBe(true)
+    expect(battle.remaining + battle.stats.kills + battle.crashed).toBe(battle.schedule.length)
+  })
+
+  it('M4 纯 3D 战利品、前置快捷工坊、3D 四维评分与 3.5 秒穿洞预警', async () => {
+    const {score} = await import('../src/siege/report')
+    const {preIntrusionLanes} = await import('../src/siege/fps/hud')
+
+    // 1. Structural campaign offers pure-3D rewards on S1 win & opens quick-fortify workshop on S2 ready.
+    const run = new Campaign(45, false, true)
+    run.battle.result = 'won'
+    expect(run.choices).toEqual(['overhang_heavy', 'pierce_bolt', 'repair'])
+    run.choose('pierce_bolt')
+    expect(run.stage).toBe(1)
+    expect(run.battle.perks).toContain('pierce_bolt')
+
+    // Early quick-fortify workshop on Stage 1 keeps 72-brick wall and saves/resumes cleanly.
+    const shop = run.rebuild()
+    expect(shop.quickFortify).toBe(true)
+    shop.setElement({lane: 0, col: 2, row: 1}, 'keystone')
+    const snap = run.snapshot(shop)
+    const resumed = Campaign.resume(snap)
+    expect(resumed.shop?.quickFortify).toBe(true)
+    run.deploy(shop)
+    expect(run.stage).toBe(1)
+    expect(run.elements['0,2,1']).toBe('keystone')
+
+    // 2. Pure-3D 4-axis scoring rewards collapses/weapons/gate/zero-intrusion without 2D bestCombo.
+    run.battle.tacticalStats.collapses = 3
+    run.battle.tacticalStats.crushed = 4
+    run.battle.tacticalStats.weaponKills = 10
+    run.battle.tacticalStats.repairs = 1
+    run.battle.tacticalStats.intruders = 0
+    const rating = score(run.battle)
+    expect(rating.structural).toBeDefined()
+    expect(rating.grade).toBe('S')
+    expect(rating.points).toBeGreaterThanOrEqual(85)
+
+    // Stage-1 rewards unlock the same quick workshop on Stage 2; the later
+    // Stage-2 victory still takes the full 84-brick expansion path.
+    run.battle.result = 'won'
+    expect(run.choices).toEqual(['blaze_oil', 'mason_kit', 'repair'])
+    run.choose('mason_kit')
+    expect(run.stage).toBe(2)
+    const secondQuickShop = run.rebuild()
+    expect(secondQuickShop.quickFortify).toBe(true)
+    run.deploy(secondQuickShop)
+    run.battle.result = 'won'
+    const expansion = run.rebuild()
+    expect(expansion.quickFortify).toBe(false)
+    expect(expansion.wall.every(lane => lane.length === 7)).toBe(true)
+
+    // 3. 3.5s pre-intrusion warning fires when a runner approaches a breach-risk lane.
+    const b = new Battle(
+      fullWall(),
+      [{lane: 2, time: 0, progress: .62, kind: 'runner', offset: 0}],
+      5, 2, ['mason_kit'], {structuralMode: true}
+    )
+    expect(b.reserve).toBe(4) // mason_kit grants +2 starting reserve
+    carve(b, [{lane: 2, col: 2, row: 0}, {lane: 2, col: 2, row: 1}, {lane: 2, col: 2, row: 2}])
+    b.tick({aim: 2})
+    expect(preIntrusionLanes(b)).toContain(2)
+    expect(preIntrusionLanes(b)).not.toContain(0)
+  })
+
+  it('M4 四种 3D Perk：悬挑扩域加回收、三连弩、炽油延时增伤、巧匠开局与 deterministic 返还', () => {
+    const collapseWith = (perks: ('overhang_heavy')[]) => {
+      const battle = new Battle(fullWall(), [
+        {lane: 1, time: 0, progress: .57, kind: 'guard', offset: 0},
+        {lane: 1, time: 0, progress: .85, kind: 'guard', offset: 1}
+      ], 5, 0, perks, {template: 'overhang_trap', structuralMode: true})
+      battle.tick({aim: 1})
+      expect(battle.getPreview({lane: 1, col: 2, row: 1}).clusters[0]?.minProgress).toBeLessThan(.6)
+      for (const enemy of battle.enemies) enemy.stun = 1000
+      expect(battle.pullBrick({lane: 1, col: 2, row: 1}, 1, 'player')).toBe(true)
+      for (let i = 0; i < 30; i++) battle.tick({aim: 1})
+      return battle
+    }
+    const widened = collapseWith(['overhang_heavy'])
+    expect(widened.tacticalStats.crushed).toBe(2)
+    expect(widened.reserve).toBe(4) // two normal collapse recoveries + two perk bonuses
+    expect(widened.rubbleZones[0]?.minProgress).toBeLessThan(.6)
+
+    const ballista = new Battle(fullWall(), [
+      {lane: 0, time: 0, progress: .8, kind: 'skull', offset: 0},
+      {lane: 0, time: 0, progress: .4, kind: 'sapper', shield: true, offset: 0},
+      {lane: 0, time: 0, progress: .5, kind: 'mantlet', shield: true, offset: 0}
+    ], 5, 0, ['pierce_bolt'], {structuralMode: true})
+    carve(ballista, [{lane: 0, col: 2, row: 1}, {lane: 0, col: 2, row: 2}])
+    ballista.tick({aim: 0})
+    expect(ballista.fireHeavyWeapon(0, 'ballista')).toBe(true)
+    expect(ballista.enemies).toHaveLength(0)
+    expect(ballista.weaponReady.ballista - ballista.frame).toBe(141)
+
+    const blaze = new Battle(fullWall(), [
+      {lane: 0, time: 0, progress: .86, kind: 'king', offset: 0}
+    ], 5, 0, ['blaze_oil'], {template: 'powder_flame', structuralMode: true})
+    carve(blaze, [
+      {lane: 0, col: 1, row: 0}, {lane: 0, col: 1, row: 1},
+      {lane: 0, col: 2, row: 0}, {lane: 0, col: 2, row: 1}
+    ])
+    blaze.tick({aim: 0})
+    const king = blaze.enemies[0]!
+    expect(blaze.fireHeavyWeapon(0, 'oil')).toBe(true)
+    expect(king.hp).toBe(21)
+    expect(blaze.fireHeavyWeapon(0, 'fire_lance')).toBe(true)
+    expect(king.hp).toBe(19) // 5-impact flame reduced to 2 by the intact iron shield
+    expect(blaze.rubbleZones.filter(z => z.kind === 'oil').every(z => z.untilFrame - blaze.frame === 540)).toBe(true)
+
+    const mason = new Battle(fullWall(), [], 5, 3, ['mason_kit'], {structuralMode: true})
+    expect(mason.reserve).toBe(5)
+    carve(mason, [
+      {lane: 0, col: 2, row: 0}, {lane: 0, col: 2, row: 1}, {lane: 0, col: 2, row: 2},
+      {lane: 1, col: 2, row: 0}, {lane: 1, col: 2, row: 1}, {lane: 1, col: 2, row: 2}
+    ])
+    expect(mason.repairBrick({lane: 0, col: 2, row: 0})).toBe(true)
+    expect(mason.reserve).toBe(4)
+    expect(mason.repairBrick({lane: 1, col: 2, row: 0})).toBe(true)
+    expect(mason.reserve).toBe(4) // second qualifying repair refunds its cost
+  })
+
+  it('M4 快捷工坊限制 6 个自定义特殊元件，inside 破门只计一次突入且 Boss 二阶段提速 25%', () => {
+    const run = new Campaign(45, false, true)
+    run.battle.result = 'won'
+    run.choose('overhang_heavy')
+    const shop = run.rebuild()
+    const custom = ([0, 1, 2] as const).flatMap(lane => [0, 1].map(row => ({lane, col: 0, row})))
+    for (const [i, coord] of custom.entries()) {
+      expect(shop.setElement(coord, i % 2 ? 'overhang' : 'keystone')).toBe(true)
+    }
+    expect(Object.keys(shop.elements)).toHaveLength(6)
+    expect(shop.setElement({lane: 2, col: 1, row: 0}, 'charge')).toBe(false)
+
+    const battle = new Battle(fullWall(), [
+      {lane: 0, time: 0, progress: .99, kind: 'runner', offset: 0}
+    ], 5, 0, [], {structuralMode: true})
+    battle.tick({aim: 0})
+    const runner = battle.enemies[0]!
+    runner.phase = 'inside'
+    runner.insideProgress = 1
+    battle.tick({aim: 0})
+    expect(battle.tacticalStats.intruders).toBe(1)
+    expect(battle.intruderBreaches).toBe(1)
+
+    const normal = new Battle(fullWall(), [{lane: 1, time: 0, progress: .4, kind: 'king', offset: 0}], 5, 0, [], {structuralMode: true})
+    const enraged = new Battle(fullWall(), [{lane: 1, time: 0, progress: .4, kind: 'king', offset: 0}], 5, 0, [], {structuralMode: true})
+    normal.tick({aim: 1})
+    enraged.tick({aim: 1})
+    enraged.bossPhase2 = true
+    const beforeNormal = normal.enemies[0]!.progress
+    const beforeEnraged = enraged.enemies[0]!.progress
+    normal.tick({aim: 1})
+    enraged.tick({aim: 1})
+    expect((enraged.enemies[0]!.progress - beforeEnraged) / (normal.enemies[0]!.progress - beforeNormal)).toBeCloseTo(1.25, 5)
   })
 })

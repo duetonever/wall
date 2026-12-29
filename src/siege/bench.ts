@@ -167,7 +167,8 @@ export class Bench {
       const target=this.elementTarget(s,stack)
       const changed=this.shop.setElement(target,element)
       this.collapseResult=undefined
-      this.note=changed?'已将第 '+(target.row+1)+' 层改为「'+ELEMENT_NAMES[element]+'」。':'该位置没有可改造的砖块。'
+      this.note=changed?'已将第 '+(target.row+1)+' 层改为「'+ELEMENT_NAMES[element]+'」。':
+        this.shop.quickFortify&&Object.keys(this.shop.elements).length>=6?'快捷工坊最多自定义 6 个特殊元件；先将一个元件改回普通砌砖。':'该位置没有可改造的砖块。'
       this.pending=undefined
       return this.render()
     }
@@ -367,7 +368,9 @@ export class Bench {
 
   private mount(){
     const wall=this.shop.wall
-    this.panel.innerHTML=`<div class="shopTitle"><div><h2>自由重组</h2><p>${this.daily?'每日挑战 · 靶场选「霜冠王召唤」，试试寒冰和震晕。':'下一战 · 重甲潮　中路重甲纵队，两侧快兵突袭。'}</p></div>
+    const quick=this.shop.quickFortify
+    this.panel.classList.toggle('quickFortify',quick)
+    this.panel.innerHTML=`<div class="shopTitle"><div><h2>${quick?'战前快捷工坊':'自由重组'}</h2><p>${quick?'72 砖快速布防 · 可切换模板，最多自定义 6 个楔石/悬挑/火药元件。':this.daily?'每日挑战 · 靶场选「霜冠王召唤」，试试寒冰和震晕。':'下一战 · 重甲潮　中路重甲纵队，两侧快兵突袭。'}</p></div>
     <div class="inventory">${names(wall.flat(2)).filter(([,n])=>n).map(([k,n])=>`<span><i class="sample ${k}"></i>${blockNames[k]} <b>${n}</b></span>`).join('')}</div></div>
     <div class="shopBody">
     <div class="rack"><div class="flow"><span>连投从左侧取顶砖 →</span><span>← 抽底从最右垛开始</span></div>
@@ -397,8 +400,8 @@ export class Bench {
       <p></p>
       <h4>墙体构筑模板 <small>整套垛型，一键套用</small></h4>
       <div class="templates">${(Object.keys(TEMPLATE_NAMES) as TemplateId[]).map(id=>`<button data-action="template:${id}" aria-pressed="${this.shop.template===id}"><b>${TEMPLATE_NAMES[id].name}</b><small>${TEMPLATE_NAMES[id].summary}</small></button>`).join('')}</div>
-      <h4>单砖结构元件 <small>作用于当前选中砖格</small></h4>
-      <div class="elements">${(Object.keys(ELEMENT_NAMES) as BrickElement[]).map(id=>`<button data-action="element:${id}" aria-pressed="false">${ELEMENT_NAMES[id]}</button>`).join('')}</div>
+      <h4>单砖结构元件 <small>${quick?'快捷改造最多 6 个 · 当前 '+Object.keys(this.shop.elements).length+'/6':'作用于当前选中砖格'}</small></h4>
+      <div class="elements">${(Object.keys(ELEMENT_NAMES) as BrickElement[]).filter(id=>!quick||['plain','keystone','overhang','charge'].includes(id)).map(id=>`<button data-action="element:${id}" aria-pressed="false">${ELEMENT_NAMES[id]}</button>`).join('')}</div>
       <h4>三路缺口与重武解锁</h4>
       <div class="gapWeapons" role="status"></div>
       <div class="drill">
@@ -406,10 +409,10 @@ export class Bench {
       <div class="collapseResult" role="status"></div>
       </div>
     </div></div>
-    <div class="deploy"><div><b>${this.daily?'每日挑战':'第二章'} · ${count(wall)} 块砖</b><p></p></div>
+    <div class="deploy"><div><b>${quick?'下一战快速部署':this.daily?'每日挑战':'第二章'} · ${count(wall)} 块砖</b><p></p></div>
     <button class="jump" data-action="rack">回城墙</button>
     <button class="jump" data-action="recipePane">配方与试射</button>
-    <button class="primary" data-action="deploy">${this.daily?'挑战霜冠王':'出战第四场'} ${icon('advance')}</button></div>`
+    <button class="primary" data-action="deploy">${quick?'部署并迎战下一关':this.daily?'挑战霜冠王':'出战第四场'} ${icon('advance')}</button></div>`
     const input=this.panel.querySelector('input')!
     input.onfocus=()=>input.select()
   }

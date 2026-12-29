@@ -14,11 +14,15 @@ export const intros=[
 ]
 export const mini=(pile:Stack)=>`<div class="mini" title="${pile.map(b=>blockNames[b]).join('、')}">${pile.map(k=>`<i class="${k}"></i>`).join('')}</div>`
 export const prizes:Record<Reward,{name:string;tag:string;desc:string}>={
-  shards:{name:'碎石阵',tag:'升级',desc:'备用齐射（Space）多射出 3 枚碎石，自动追击最接近城墙的敌人。'},
-  spring:{name:'弹簧砖 × 4',tag:'特效砖',desc:'优先补充至外侧垛位。单投可击退敌人，齐射上层可跳击邻路。'},
-  double:{name:'双重投掷',tag:'升级',desc:'每连续投掷 4 次追加一发相同砖石，不额外消耗城墙砖块。'},
+  shards:{name:'碎石阵',tag:'升级',desc:'组合石击或碎石齐射时多飞出 3 枚碎石，自动追击最接近城墙的敌人。'},
+  spring:{name:'弹簧砖 × 4',tag:'特效砖',desc:'优先补充至外侧垛位。撬砖单投可击退敌人，叠层引动可跳击邻路。'},
+  double:{name:'双重投掷',tag:'升级',desc:'每连续撬投 4 次追加一发相同砖石，不额外消耗城墙砖块。'},
   salvage:{name:'回收架',tag:'升级',desc:'每击破 6 名敌人回收 1 块备砖，自动补入最薄的一路或储备。'},
-  bomb:{name:'火药砖 × 4',tag:'特效砖',desc:'优先补充至外侧垛位。单投引发范围爆炸，齐射上层可追加爆炸。'},
+  bomb:{name:'火药砖 × 4',tag:'特效砖',desc:'优先补充至外侧垛位。撬砖单投引发范围爆炸，叠层引动可追加爆破。'},
+  overhang_heavy:{name:'重磅悬挑',tag:'3D 结构',desc:'外塌碾压范围扩大 18%，每次坍塌击杀额外回收 1 块备用砖。'},
+  pierce_bolt:{name:'连发弩机',tag:'3D 重武',desc:'床弩贯穿目标由 2 名增至 3 名，冷却时间缩短 0.4 秒。'},
+  blaze_oil:{name:'炽油配方',tag:'3D 重武',desc:'滚油与喷火灼烧带延长 3 秒，命中时额外造成 1 点火焰伤害。'},
+  mason_kit:{name:'巧匠补给',tag:'3D 工兵',desc:'每战开局多 2 块备砖；修补大缺口时，每两次有一次返还 1 块备砖。'},
   repair:{name:'工兵队',tag:'补给',desc:'补充 20 块石砖并恢复 1 点城门耐久，溢出部分存入备用砖（可供重武与 R 补墙）。'}
 }
 const front:Record<Block,string>={ice:'#73dcff',magnet:'#be93f0',stone:'#a2bcc8',spring:'#42c397',heavy:'#e35634',bomb:'#f8a334'}
@@ -39,6 +43,10 @@ export function trophy(what:Reward|'crown'|'flag'|'broken'){
     shards:block('stone',62,70,1,-13)+block('stone',48,30,.35,-35)+block('stone',83,22,.37,18)+block('stone',111,40,.4,-21),
     repair:block('stone',52,72,.71,0)+block('stone',96,72,.71,0)+block('stone',75,54,.71,0)+'<path d="M63 13h20v13h13v19H83v13H63V45H50V26h13Z" fill="#e95535"/>',
     salvage:block('stone',70,57,.78,-6)+'<path d="M29 59Q28 21 70 17L57 8M70 17 56 30M122 48Q125 92 75 94l15-13M75 94l15 8" stroke="#28735c" stroke-width="6" fill="none"/>',
+    overhang_heavy:block('heavy',70,67,1.08,0)+block('stone',70,34,.8,0)+'<path d="M30 85h90" stroke="#6c3b21" stroke-width="6"/>',
+    pierce_bolt:'<path d="M22 72 125 25M42 83 133 48" stroke="#80552c" stroke-width="6"/><path d="m112 20 22-1-8 20M121 40l20 2-10 18" fill="#e8dcc0"/>',
+    blaze_oil:'<path d="M77 12Q99 42 84 55q22-4 27 15 4 27-35 32-40-4-37-31 3-20 27-35-4 24 11 27 17-15 0-51Z" fill="#f06b2d"/><path d="M75 58q18 24 1 37-19-7-12-22 4-8 11-15Z" fill="#ffd45c"/>',
+    mason_kit:block('stone',55,74,.72,0)+block('stone',93,74,.72,0)+'<path d="m38 37 66 35M99 29 54 82" stroke="#795234" stroke-width="7"/><path d="m27 26 22-14 13 19-22 14Z" fill="#c6d0d0"/>',
     crown:'<path d="m32 31 25 12 18-28 19 28 25-12-9 54H41Z" fill="#ffc338"/><path d="M38 69h75v15H38z" fill="#ff9f26"/><path d="m76 40 9 11-9 11-9-11Z" fill="#f15d3b"/>',
     flag:block('heavy',68,83,.8,0)+'<path d="M61 69V15" stroke-width="5"/><path d="M62 15q20-7 48 6L96 32l11 14Q79 36 62 42Z" fill="#e54c30"/>',
     broken:block('stone',45,70,.83,-15)+block('heavy',93,67,.74,18)+'<path d="M64 10L49 30h24L61 49" stroke="#9d4021" stroke-width="5" fill="none"/>'

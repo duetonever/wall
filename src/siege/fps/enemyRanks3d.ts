@@ -5,6 +5,7 @@ import {solid} from '../boardScene'
 import type {Battle,Enemy,Kind} from '../battle'
 import {health} from '../battle'
 import {floor,laneX,wallZ} from './fortress3d'
+import {cloneHeroAsset} from './heroAssets'
 import {upgradeToMedievalPBR,type MedievalPBR,type MedievalTextureKind} from './pbr'
 
 // ---------------------------------------------------------------------------
@@ -160,11 +161,20 @@ function crown(pbr:PbrLibrary,frost:boolean){
   }
   box(g,dark,-.14,2.26,0,1.28,.15,.97)
   box(g,gold,-.14,2.38,0,1.23,.18,.93)
-  for(const sign of [-1,1])for(let i=-1;i<=1;i++){
+  for(const sign of [-1,1])for(const i of [-1,0,1]){
     const x=-.14+.48*i
     const height=i?.3:.48
     box(g,gold,x,2.46+.5*height,.345*sign,.24,height,.235)
     box(g,ruby,x,2.46+height,.345*sign,.153,.153,.156).rotation.z=Math.PI/4
+  }
+  if(!frost){
+    // Multi-spiked dark-iron crown crest for the Iron King silhouette.
+    for(const [dx,dz,h] of [[-.52,0,.55],[0,0,.78],[.52,0,.55],[-.26,.42,.46],[.26,-.42,.46]] as const){
+      const spike=new T.Mesh(new T.ConeGeometry(.11,h,4),dark)
+      spike.position.set(-.14+dx,2.48+h*.5,dz)
+      spike.rotation.y=Math.PI/4
+      g.add(spike)
+    }
   }
   return new T.Mesh(solid(g),new T.MeshStandardMaterial({name:frost?'frost-crown':'iron-crown',vertexColors:true,roughness:.5,metalness:.45}))
 }
@@ -186,13 +196,12 @@ function mantletModel(pbr:PbrLibrary){
     hub.position.copy(wheel.position)
     root.add(hub)
   }
-  // Slanted thick screen facing the wall (+z).
+  // Slanted thick screen facing the wall (+z) with studded plank reinforcements.
   const screen=new T.Group()
   box(screen,wood,0,0,0,1.7,1.7,.16)
   for(const x of [-.6,0,.6])box(screen,darkWood,x,0,.09,.12,1.7,.16)
-  box(screen,iron,0,.8,.1,1.74,.12,.18)
-  box(screen,iron,0,-.8,.1,1.74,.12,.18)
-  box(screen,iron,0,0,.1,1.74,.08,.18)
+  for(const y of [-.8,0,.8])box(screen,iron,0,y,.1,1.74,y===0?.08:.12,.18)
+  for(const y of [-.8,0,.8])for(const x of [-.72,-.36,0,.36,.72])box(screen,iron,x,y,.2,.055,.055,.04)
   screen.position.set(0,1.35,.95)
   screen.rotation.x=-.28
   root.add(screen)
@@ -209,6 +218,41 @@ function mantletModel(pbr:PbrLibrary){
   return {root,arm}
 }
 
+/** Spoked wooden wheel + iron tire and hub for rotating ram detail. */
+function spokedWheel(pbr:PbrLibrary){
+  const g=new T.Group()
+  const wood=pbrMat(pbr,'ram-spoke-oak',0x5c3e26,'wood',.84,.02)
+  const iron=pbrMat(pbr,'ram-tire-iron',0x5c6166,'iron',.45,.74)
+  const tire=new T.Mesh(new T.TorusGeometry(.39,.042,7,18),iron)
+  g.add(tire)
+  for(let i=0;i<4;i++){
+    const spoke=new T.Mesh(new T.BoxGeometry(.06,.72,.04),wood)
+    spoke.rotation.z=i*Math.PI/4
+    g.add(spoke)
+  }
+  const hub=new T.Mesh(new T.CylinderGeometry(.11,.11,.12,10),iron)
+  hub.rotation.x=Math.PI/2
+  g.add(hub)
+  return new T.Mesh(solid(g),new T.MeshStandardMaterial({name:'ram-spoked-wheel',vertexColors:true,roughness:.65,metalness:.3}))
+}
+
+/** Iron-banded ram head cap and reinforcing straps around the battering beam. */
+function ramHeadBands(pbr:PbrLibrary){
+  const g=new T.Group()
+  const iron=pbrMat(pbr,'ram-band-iron',0x646a70,'iron',.42,.78)
+  for(const x of [-1.25,-.92]){
+    const band=new T.Mesh(new T.TorusGeometry(.27,.035,7,14),iron)
+    band.rotation.y=Math.PI/2
+    band.position.set(x,1.12,0)
+    g.add(band)
+  }
+  const nose=new T.Mesh(new T.ConeGeometry(.29,.42,6),iron)
+  nose.rotation.z=Math.PI/2
+  nose.position.set(-1.92,1.12,0)
+  g.add(nose)
+  return new T.Mesh(solid(g),new T.MeshStandardMaterial({name:'ram-bands',vertexColors:true,roughness:.44,metalness:.72}))
+}
+
 // --- Rig --------------------------------------------------------------------
 
 const scale:Record<Kind,number>={runner:.84,skull:.94,guard:1.02,ram:.98,king:1.28,sapper:1.04,mantlet:1.0}
@@ -220,6 +264,14 @@ class Rig {
   private tower?:T.Mesh
   private pick?:T.Mesh
   private arm?:T.Group
+  private bands?:T.Mesh
+  private wheels?:T.Object3D[]
+  private mantletWheels?:T.Object3D[]
+  private kingShield?:T.Object3D
+  private heroRoots=new Set<T.Object3D>()
+  private lastEnemyId=-1
+  private lastProgress=0
+  private wheelSpin=0
   private iron?:T.Mesh
   private frost?:T.Mesh
   private crack:T.Mesh
@@ -229,15 +281,72 @@ class Rig {
   private barFill:T.Mesh
   private readonly kind:Kind
 
+  private attachHero(obj:T.Group){
+    obj.traverse(o=>{
+      if(o instanceof T.Mesh){
+        o.castShadow=true
+        o.receiveShadow=true
+        const mats=Array.isArray(o.material)?o.material:[o.material]
+        for(const m of mats)if(m instanceof T.MeshStandardMaterial)m.envMapIntensity=1.05
+      }
+    })
+    this.heroRoots.add(obj)
+    this.root.add(obj)
+  }
+
   constructor(kind:Kind,pbr:PbrLibrary){
     this.kind=kind
+    let needsUpgrade=true
     if(kind==='mantlet'){
-      const m=mantletModel(pbr)
-      this.arm=m.arm
-      this.root.add(m.root)
+      const heroMantlet=cloneHeroAsset('enemy_mantlet')
+      if(heroMantlet){
+        this.attachHero(heroMantlet)
+        this.mantletWheels=['wheel_l','wheel_r'].map(n=>heroMantlet.getObjectByName(n)).filter((w):w is T.Object3D=>!!w)
+        // Compact throwing arm perched behind the baked mantlet wall.
+        const arm=new T.Group()
+        const darkWood=pbrMat(pbr,'mantlet-arm-oak',0x4a3622,'wood',.88,.02)
+        const iron=pbrMat(pbr,'mantlet-arm-iron',0x6a6e70,'iron',.46,.7)
+        box(arm,darkWood,0,0,0,.15,.15,1.35)
+        const bucket=new T.Mesh(new T.SphereGeometry(.2,10,8,0,Math.PI*2,0,Math.PI/2),iron)
+        bucket.position.set(0,.05,.72)
+        bucket.rotation.x=Math.PI
+        arm.add(bucket)
+        arm.position.set(0,1.18,-.15)
+        this.arm=arm
+        this.root.add(arm)
+        needsUpgrade=false
+      }else{
+        const m=mantletModel(pbr)
+        this.arm=m.arm
+        this.root.add(m.root)
+      }
     }else if(kind==='king'||kind==='ram'){
-      this.root.add(siegeRam().clone())
+      const heroRam=cloneHeroAsset('enemy_ram')
+      if(heroRam){
+        this.attachHero(heroRam)
+        this.wheels=['wheel_fl','wheel_fr','wheel_rl','wheel_rr'].map(n=>heroRam.getObjectByName(n)).filter((w):w is T.Object3D=>!!w)
+        needsUpgrade=false
+      }else{
+        this.root.add(siegeRam().clone())
+        this.bands=ramHeadBands(pbr)
+        this.root.add(this.bands)
+        this.wheels=[]
+        for(const z of [-.73,.73])for(const sign of [-1,1]){
+          const wheel=spokedWheel(pbr)
+          wheel.position.set(.68*sign,.41,z)
+          this.root.add(wheel)
+          this.wheels.push(wheel)
+        }
+      }
       if(kind==='king'){
+        const heroShield=cloneHeroAsset('king_crown_shield')
+        if(heroShield){
+          heroShield.position.set(-1.55,1.48,0)
+          heroShield.rotation.set(0,-Math.PI/2,0)
+          heroShield.scale.setScalar(1.08)
+          this.kingShield=heroShield
+          this.attachHero(heroShield)
+        }
         this.iron=crown(pbr,false)
         this.frost=crown(pbr,true)
         this.root.add(this.iron,this.frost)
@@ -291,7 +400,7 @@ class Rig {
     this.barGroup.add(this.barBg,this.barFill)
     this.barGroup.visible=false
     this.root.add(this.barGroup)
-    upgradeToMedievalPBR(this.root)
+    if(needsUpgrade)upgradeToMedievalPBR(this.root)
   }
 
   pose(e:Enemy,dt:number,elapsed:number,ready:boolean,player:T.Vector3,billboardTarget:T.Vector3){
@@ -345,11 +454,35 @@ class Rig {
       const cycle=((e.attackTimer??0)%210)/210
       this.arm.rotation.x=hold?(cycle<.75?-1+cycle/.75*.4:-.6+(cycle-.75)/.25*.6):-.5
       this.root.position.y+=Math.abs(Math.sin(beat))*.02
+      if(this.mantletWheels?.length){
+        if(this.lastEnemyId!==e.id){
+          this.lastEnemyId=e.id
+          this.lastProgress=e.progress
+          this.wheelSpin=e.progress*28
+        }
+        if(!ready&&!hold&&e.stun<=0)this.wheelSpin+=(e.progress-this.lastProgress)*28
+        this.lastProgress=e.progress
+        for(const w of this.mantletWheels)w.rotation.x=this.wheelSpin
+      }
     }else{
       // Ram and king face the wall; the ram head points down -x, so turn 90 degrees.
       this.root.rotation.y=Math.PI/2+.03*Math.sin(beat*.45)
       this.root.rotation.x=.02*Math.sin(beat)+flash*.14
       this.root.position.y+=Math.abs(Math.sin(beat))*.031
+      if(this.wheels){
+        if(this.lastEnemyId!==e.id){
+          this.lastEnemyId=e.id
+          this.lastProgress=e.progress
+          this.wheelSpin=e.progress*28
+        }
+        if(!ready&&e.stun<=0)this.wheelSpin+=(e.progress-this.lastProgress)*28
+        this.lastProgress=e.progress
+        for(const w of this.wheels)w.rotation.z=this.wheelSpin
+      }
+      if(this.kingShield){
+        // Boss heavy iron shield stands intact until armor-cracked or Phase 2 shattered.
+        this.kingShield.visible=!(e.armorCrack&&e.armorCrack>0)&&!e.summoner&&e.hp>Math.floor(health.king*.6)
+      }
       if(this.iron&&this.frost){
         this.iron.visible=!e.summoner
         this.frost.visible=!!e.summoner
@@ -377,7 +510,14 @@ class Rig {
   }
 
   dispose(){
-    this.root.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose()})
+    const isHero=(o:T.Object3D)=>{
+      let cur:T.Object3D|null=o
+      while(cur){if(this.heroRoots.has(cur))return true; cur=cur.parent}
+      return false
+    }
+    this.root.traverse(o=>{if(o instanceof T.Mesh&&!isHero(o))o.geometry.dispose()})
+    ;(this.bands?.material as T.Material|undefined)?.dispose()
+    if(this.wheels)for(const w of this.wheels)if(w instanceof T.Mesh&&!isHero(w))(w.material as T.Material).dispose()
     ;(this.barBg.material as T.Material).dispose()
     ;(this.barFill.material as T.Material).dispose()
     this.root.removeFromParent()
