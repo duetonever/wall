@@ -28,3 +28,14 @@
 两个入口分别生成运行库许可。实时版的 [许可](src/siege/notices.txt) 只含 Three.js，经典版的 [许可](src/notices.txt) 还包含 PixiJS 及运行依赖。模型和音效许可另见上文。
 
 资产清单记录加工来源。主堡 building_castle_red.glb 和墙段 wall_straight.glb 保留在仓库，两个入口都不内联。实时版对实际使用的十份 GLB 逐个进行 gzip 无损压缩，启动时由浏览器解压。
+
+## Godot 4 写实重制开源资产（Phase R1–R3）
+
+以下写实摄影扫描 PBR 贴图、4K 天空 HDRI 与 3D 扫描模型均通过官方公开 API 拉取并登记至本机 AssetVault，全部采用 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) 公有领域协议，存放于 `godot/assets/third_party/`：
+
+| 来源平台 | 协议 | 采用资产 ID | 用途 |
+| --- | --- | --- | --- |
+| [Poly Haven](https://polyhaven.com/textures) | CC0 1.0 | `castle_brick_01`, `castle_wall_slates`, `castle_brick_broken_06`, `rustic_stone_wall_02`, `mossy_brick`, `cobblestone_02`, `cliff_side`, `lichen_rock`, `brown_mud_rocks_01`, `forest_ground_04`, `grey_roof_tiles_02`, `dark_wooden_planks`, `metal_plate_02`, `rust_coarse_01` | 城堡主体、二层前沿突堞危墙、高模雕刻复石砖、山谷地形与城防器械 2K 真实 PBR 材质 |
+| [Poly Haven](https://polyhaven.com/hdris) | CC0 1.0 | `drakensberg_solitary_mountain_puresky`, `approaching_storm`, `kloppenheim_02_puresky` | 昼/暮/夜 4K 未裁切环境光天空 HDRI |
+| [Poly Haven](https://polyhaven.com/models) | CC0 1.0 | `fir_tree_01`, `fir_sapling`, `fern_02`, `grass_medium_01`, `boulder_01`, `coastal_cliff_01`, `coastal_cliff_02`, `coast_rocks_01`, `Barrel_01`, `Lantern_01` | 山谷真实叶片冷杉林、蕨类草丛、摄影扫描峭壁巨石与中世纪写实道具 |
+| [ambientCG](https://ambientcg.com) | CC0 1.0 | `Rock064`, `Ground106`, `Moss002` | 苔岩悬崖、湿泥车辙攻城道与石缝青苔 2K PBR 补充 |

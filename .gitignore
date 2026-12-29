@@ -5,3 +5,5 @@ dist-siege/
 *.log
 .cache/
 dist-pages/
+__pycache__/
+*.pyc

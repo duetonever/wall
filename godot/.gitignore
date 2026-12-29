@@ -1,0 +1,18 @@
+# Godot 4+ auto-generated import cache and local editor state
+.godot/
+*.translation
+export_presets.cfg
+
+# Third-party CC0 Poly Haven / ambientCG scan packs (re-fetch via: python scripts/assets/fetch_cc0_realistic.py)
+assets/third_party/
+
+# Intermediate Blender texture cache & auto-extracted duplicate GLB textures / import sidecars
+assets/textures/
+assets/**/*.import
+assets/world/*.png
+assets/props/*.png
+assets/characters/*.png
+assets/characters/*.jpg
+assets/enemies/*.png
+assets/enemies/*.jpg
+assets/siege/*.png
