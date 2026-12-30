@@ -70,3 +70,46 @@ godot --path godot
 | [骷髅跑者](renders/foreground/enemy_skull_runner.jpg) | 24,256 → 19,200 | 11 → 1 | 3,244,448 | 258,264 | 56.49% | 1,436 |
 
 储存量从 16,593,944 字节降至 15,350,444 字节。初次 UV 检查出现的少量重叠片已移到预留区域。最终四件 UV 像素中心重叠均为 0。check_foreground.py 核对了原始节点、逆绑定矩阵与 24 条动画采样数组，Godot 4.7 无头重新导入后 tests/godot_foreground.gd 检查 7 名角色各 23 根骨骼、共 39 条动画、王盾 BoneAttachment3D 及共享材质，另复查三件前景道具。实机仍需核验角色在昼夜逆光下的辨识度、破盾弹飞动作、披风和护具穿插以及 1K 远视距细节。
+
+## 攻城、室内与补给道具
+
+左侧为 e42ed22，右侧为本次重烘。点开看相同机位的全貌和局部。前三件攻城道具和两件室内道具各用一套 2048² 图集，后六件各用 1024²。共享材质仍保留可动子网格，表面数量不能直接当作绘制调用次数。
+
+| 对照图 | 网格 | 三角面（不变） | 材质 | 文件字节 |
+|---|---:|---:|---:|---:|
+| [enemy_ram](renders/foreground/enemy_ram.jpg) | 5 | 6,450 | 1 → 1 | 1,113,472 → 4,190,436 |
+| [enemy_mantlet](renders/foreground/enemy_mantlet.jpg) | 3 | 3,808 | 1 → 1 | 959,024 → 3,439,324 |
+| [king_crown_shield](renders/foreground/king_crown_shield.jpg) | 1 | 1,806 | 1 → 1 | 778,120 → 3,171,528 |
+| [castle_bed_sanctum](renders/foreground/castle_bed_sanctum.jpg) | 1 | 25,780 | 2 → 1 | 11,883,136 → 9,192,824 |
+| [easter_lore_shrine](renders/foreground/easter_lore_shrine.jpg) | 1 | 28,328 | 3 → 1 | 11,709,928 → 9,544,116 |
+| [brick_cache](renders/foreground/brick_cache.jpg) | 7 | 1,628 | 5 → 1 | 15,693,184 → 1,026,892 |
+| [rune_trap](renders/foreground/rune_trap.jpg) | 11 | 1,020 | 7 → 1 | 11,487,272 → 1,137,676 |
+| [loot_chest](renders/foreground/loot_chest.jpg) | 15 | 3,704 | 7 → 1 | 7,665,680 → 1,441,616 |
+| [castle_rack](renders/foreground/castle_rack.jpg) | 16 | 3,798 | 10 → 1 | 7,623,280 → 1,235,368 |
+| [oil_barrel](renders/foreground/oil_barrel.jpg) | 10 | 3,068 | 7 → 1 | 7,557,256 → 1,043,168 |
+| [caltrops](renders/foreground/caltrops.jpg) | 2 | 644 | 2 → 1 | 3,163,172 → 1,000,912 |
+
+11 件合计 79,633,524 → 36,423,860 字节，六件小道具 53,189,844 → 6,885,632 字节。保留原节点、枢轴与造型，油桶与补给砖采用旧网格重烘，未整件替换为扫描模型。攻城道具的原图已合并材质，按连通部件的底色与金属度中值估计材料分区，沿用前景的 CC0 底料与投射流程。局部金属与木头的分类可能有误差。室内道具压暗石材、织物和饰边，保留符文色。补给砖表面斑驳，宝箱木纹比旧版淡。需要在夜景检查近远拾取物的辨识度。
+
+几何核验对每一对网格做双向最近点比较，最大偏移约 1.2 × 10⁻⁷ 个场景单位，并核对三角面总数、节点、贴图尺寸、UV 范围、法线和切线长度。独立展示盾和铁冠王骨架上的 BossShield 是两套资源。游戏破盾测试检查后者与分离刚体共用网格。
+
+### 复现与核验
+
+先安装前文依赖并取回 CC0。以下命令从基线取原件，以当前提交的模型复核。要重烘，在检查前运行注释中的 Blender 命令。
+
+```sh
+names="enemy_ram enemy_mantlet king_crown_shield castle_bed_sanctum easter_lore_shrine brick_cache rune_trap loot_chest castle_rack oil_barrel caltrops"
+for name in $names; do
+  family=props
+  case "$name" in enemy_*|king_crown_shield) family=siege ;; esac
+  folder=.cache/foreground/$name
+  mkdir -p "$folder"
+  git show "e42ed22:godot/assets/$family/$name.glb" > "$folder/baseline.glb"
+  cp "godot/assets/$family/$name.glb" "$folder/"
+done
+# blender -b --factory-startup --python-exit-code 1 -P scripts/blender/atlas_props.py -- $names
+python3 scripts/assets/check_atlas_props.py $names
+blender -b --factory-startup --python-exit-code 1 -P scripts/blender/compare_foreground.py -- $names
+godot --headless --path godot --import
+godot --headless --path godot --fixed-fps 60 --script ../tests/godot_atlas_props.gd
+```

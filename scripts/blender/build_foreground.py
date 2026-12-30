@@ -484,7 +484,7 @@ def export(path,low,maps,partition=None,quality=(86,90)):
         skin['inverseBindMatrices'] = keep(skin['inverseBindMatrices'])
 
     def acc(arr,component=5126,bounds=False):
-        arr = np.asarray(arr,dtype={5126:'<f4',5123:'<u2',5121:'u1'}[component])
+        arr = np.asarray(arr,dtype={5126:'<f4',5125:'<u4',5123:'<u2',5121:'u1'}[component])
         assert np.isfinite(arr).all()
         item = dict(bufferView=view(arr.tobytes()),componentType=component,count=len(arr),
                     type=['SCALAR','VEC2','VEC3','VEC4'][arr.shape[1]-1])
@@ -502,11 +502,17 @@ def export(path,low,maps,partition=None,quality=(86,90)):
     uv = array(m.uv_layers.active.data,'uv',2)
     uv[:,1] = 1-uv[:,1]
     tangent = yup(array(m.loops,'tangent',3))
+    # A collapsed UV derivative can make Mikk return a zero vector at a
+    # split corner. Keep the imported normal and supply a stable perpendicular.
+    bad = np.linalg.norm(tangent,axis=1)<1e-6
+    if bad.any():
+        n = yup(array(m.loops,'normal',3))[bad]
+        tangent[bad] = unit(np.cross(n,np.eye(3)[np.argmin(abs(n),axis=1)]))
+        print('Singular tangent repairs',bad.sum(),flush=True)
     data = np.hstack([vert[:,None],uv,yup(array(m.loops,'normal',3)),tangent,
                       -array(m.loops,'bitangent_sign',1)])
     unique,indices = np.unique(data,axis=0,return_inverse=True)
     ids = unique[:,0].astype(int)
-    assert len(unique)<65536
     xyz = yup(array(m.vertices,'co',3)[ids])
     chunks = foreground_props.parts(doc,low,ids,indices,xyz) if path.stem in geo.JOINTS else [
         (doc['meshes'][0],slice(None),indices,xyz)]
@@ -517,7 +523,7 @@ def export(path,low,maps,partition=None,quality=(86,90)):
     for mesh,sel,faces,coords in chunks:
         attrs = dict(POSITION=acc(coords,bounds=True),NORMAL=acc(unique[sel,3:6]),
                      TEXCOORD_0=acc(unique[sel,1:3]),TANGENT=acc(unique[sel,6:]))
-        mesh['primitives'] = [dict(attributes=attrs,indices=acc(faces.reshape(-1,1),5123),material=0)]
+        mesh['primitives'] = [dict(attributes=attrs,indices=acc(faces.reshape(-1,1),5123 if len(coords)<65536 else 5125),material=0)]
         if doc.get('skins') and mesh is doc['meshes'][0]:
             body_ids = ids[sel]
             names = [doc['nodes'][i]['name'] for i in doc['skins'][0]['joints']]

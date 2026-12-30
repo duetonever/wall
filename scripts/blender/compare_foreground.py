@@ -26,7 +26,9 @@ def render(path, target, rear, close):
     for obj in list(scene.objects):
         if obj.type == 'ARMATURE':
             obj.data.pose_position = 'REST'
-    bpy.ops.mesh.primitive_plane_add(size=40,location=(0,0,-.003))
+    # The display shield's origin is at its grip, halfway up the mesh.
+    floor_z = -.56 if path.parent.name=='king_crown_shield' else -.003
+    bpy.ops.mesh.primitive_plane_add(size=40,location=(0,0,floor_z))
     floor = bpy.data.materials.new('Floor')
     floor.diffuse_color = (.085,.095,.112,1)
     bpy.context.object.data.materials.append(floor)
