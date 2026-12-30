@@ -20,6 +20,8 @@ const MODELS: Dictionary[String, PackedScene] = {
 	"charge": preload("res://assets/props/brick_charge.glb"),
 	"ice_rune": preload("res://assets/props/brick_ice_rune.glb"),
 }
+const DISTANT_MODELS := preload("res://assets/props/brick_distance.glb")
+const DISTANCE_METRES := 14.0
 const BRICK_LAYER := 1 << 4
 const ENEMY_LAYER := 1 << 5
 const DEBRIS_SECONDS := 7.0
@@ -45,11 +47,17 @@ class Bay:
 var batch := 0
 var _bays: Array[Bay] = []
 var _active: Array[Brick] = []
+var _distant: Dictionary[String, Mesh] = {}
+var _stone: Dictionary[String, BaseMaterial3D] = {}
 var _frame := Node3D.new()
 var _highlighted := -1
 
 
 func _ready() -> void:
+	var library := DISTANT_MODELS.instantiate()
+	for instance in library.find_children("*", "MeshInstance3D", true, false):
+		_distant[str(instance.name)] = instance.mesh
+	library.free()
 	var root := fortress if fortress else get_parent()
 	for lane in SOCKETS.size():
 		var bay := Bay.new()
@@ -142,10 +150,33 @@ func _make_brick(kind: String, size: Vector3, center: Vector3, flip: bool) -> Br
 	model.scale = size / Vector3(native_width, 0.54, native_depth)
 	if flip and kind.begins_with("plain_"):
 		model.rotation.y = PI
+	_add_distance_mesh(model, kind)
 	brick.add_child(model)
 	add_child(brick)
 	brick.global_position = center
 	return brick
+
+
+func _add_distance_mesh(model: Node3D, kind: String) -> void:
+	# Godot visibility ranges are evaluated per viewport. Keep collision and
+	# movement on the original body. Both meshes are siblings in model space.
+	var near := model.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
+	var far := MeshInstance3D.new()
+	far.name = "DistantStone"
+	far.mesh = _distant[kind]
+	far.transform = near.transform
+	if not _stone.has(kind):
+		var surface := near.mesh.surface_get_material(0).duplicate() as BaseMaterial3D
+		surface.albedo_color *= Color(0.90, 0.915, 0.94)
+		_stone[kind] = surface
+	near.set_surface_override_material(0, _stone[kind])
+	# Bind by role instead of relying on glTF surface ordering.
+	for i in far.mesh.get_surface_count():
+		var glow := far.mesh.surface_get_material(i).resource_name.ends_with("_Glow")
+		far.set_surface_override_material(i, near.get_active_material(1 if glow else 0))
+	near.visibility_range_end = DISTANCE_METRES
+	far.visibility_range_begin = DISTANCE_METRES
+	model.add_child(far)
 
 
 func rebuild_lane(lane: int, available_reserve: int) -> int:

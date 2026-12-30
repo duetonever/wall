@@ -52,3 +52,19 @@ godot --headless --path godot --fixed-fps 60 --script ../tests/godot_rampart.gd
 ```
 
 两份导出通过原 SAT 墙洞、插槽、嵌图和预算检查。Godot 4.7 主场景无头实测读回 7 类构件、5 个采用外部铺石着色器的表面、18 个对齐原位置的碑、3 种发光材质、50 个世界插槽、6 个灯位及 78 块可拆砖。固定步长不代表 GPU 帧率。实机仍需复核远近细节、纹理接缝、昼夜辨识度、材质运行效果和阴影。
+
+## 城砖远距网格
+
+[同光位放大对照](renders/rampart/brick_distance.jpg)。左为原砖，右为略压暗校色且在 14 米外启用的网格。近远共用原来的石材与发光贴图，远距 GLB 只含几何和材质槽，占 1,287,772 字节。颜色系数为 (0.90, 0.915, 0.94)。14 米取在 7.6 和 10.5 米常规跟随镜头之外，属于待实机调校值。
+
+原 Godot 4.7 导入缓存已自动生成多档索引，第一档每件石材部分约 1,808–2,032 面。新距离模型另用 Blender 对保留 UV 的石体减面，发光几何单独保留。导入后单件 932–1,116 面，使用 Godot 原生可见距离切换，不在脚本逐帧轮询。每块砖多一个可视节点。近景依然可以使用引擎自动 LOD。未验证过渡时的闪现、阴影或真实帧时。
+
+```sh
+blender -b --factory-startup --python-exit-code 1 -P scripts/blender/brick_distance.py
+cp .cache/rampart/brick_distance.glb godot/assets/props/
+blender -b --factory-startup --python-exit-code 1 -P scripts/blender/compare_bricks.py
+godot --headless --path godot --import
+godot --headless --path godot --fixed-fps 60 --script ../tests/godot_distance.gd
+```
+
+无头实测 9 种砖节点变换、包围尺寸、材质复用、距离阈值和三路外塌。78 块全部激活，12 个物理帧后仍为有效动态刚体。两套基础索引合计 288,802 与 73,860 三角面。这里没有统计 GPU 实际提交量，也不代表全程稳帧。原发光锯齿线仍在。
