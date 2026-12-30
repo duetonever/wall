@@ -42,7 +42,8 @@ def verify(folder):
     assert path.stat().st_size<14000000
     for im in d['images']:
         with Image.open(io.BytesIO(view(im['bufferView']))) as tex:
-            assert tex.size==(2048,2048)
+            side = 1024 if folder.name.startswith('enemy_') and folder.name!='enemy_iron_king' else 2048
+            assert tex.size==(side,side)
             tex.verify()
     assert len(d.get('animations',[]))==len(old.get('animations',[]))
     for orig,now in zip(old.get('animations',[]),d.get('animations',[])):
@@ -67,7 +68,9 @@ def verify(folder):
             assert np.allclose(np.linalg.norm(attrs['TANGENT'][:,:3],axis=1),1,atol=.001)
             uv = attrs['TEXCOORD_0']
             assert uv.min()>=-1e-5 and uv.max()<=1.00001
-            if 'skins' in d:
+            if mesh['name']=='BossShield_Mesh':
+                assert 'WEIGHTS_0' not in attrs and 'JOINTS_0' not in attrs
+            elif 'skins' in d:
                 assert np.allclose(attrs['WEIGHTS_0'].sum(1),1)
                 assert attrs['JOINTS_0'].max()<len(d['skins'][0]['joints'])
             if folder.name=='wraith_summon_brazier':

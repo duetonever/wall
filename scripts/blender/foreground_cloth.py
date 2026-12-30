@@ -58,7 +58,7 @@ def actor(name,keys):
         return original(self,grid,mat,*args,**kwargs)
     mats = {k:bpy.data.materials.new(k) for k in keys}
     with patch.object(r4.ArmorBuilder,'add_cloth_grid',cloth):
-        arm,objects,_,_ = getattr(r4,'build_'+name)(mats)
+        arm,objects,_,_ = getattr(r4,'build_'+name.removeprefix('enemy_'))(mats)
     obj = objects[0]
     # Only rest geometry is needed. Original glTF rig and samples stay untouched.
     obj.modifiers.clear()
@@ -66,6 +66,15 @@ def actor(name,keys):
     bpy.ops.object.select_all(action='DESELECT')
     obj.select_set(True)
     bpy.context.view_layer.objects.active = obj
+    if name=='enemy_iron_king':
+        # The original shield is a rigid bone child. Atlas it separately in the
+        # same UV domain, leaving its bind transform and detachable node intact.
+        shield = objects[1]
+        shield.parent = None
+        shield.matrix_world = obj.matrix_world.copy()
+        shield.location.x += 3
+        shield.select_set(True)
+        bpy.ops.object.join()
     if len(obj.data.polygons)>20000:
         mod = obj.modifiers.new('Simplify','DECIMATE')
         mod.ratio = 19200/len(obj.data.polygons)
@@ -76,6 +85,6 @@ def actor(name,keys):
     bpy.ops.uv.smart_project(angle_limit=.99,island_margin=.0018,margin_method='ADD')
     bpy.ops.object.mode_set(mode='OBJECT')
     for loop in obj.data.uv_layers.active.data:
-        loop.uv.x *= .962
+        loop.uv.x *= .924 if name.startswith('enemy_') else .962
     assert 14000<=len(obj.data.polygons)<=20000
     return obj

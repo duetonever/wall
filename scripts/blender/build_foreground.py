@@ -405,9 +405,9 @@ def compose(folder,keys,fields,normal,ao):
                 r = r*(1-spill)+.21*spill
             rgb[at] = col
             orm[at] = np.hstack([occ*(.86+.14*surface[:,0,None]),np.clip(r,.17,.96),metallic])
-            if key in ('jade','pearl','glow_cyan','glow_violet','ember'):
+            if key in ('jade','pearl','glow_cyan','glow_violet','ember','glow_ember','amber'):
                 glow = {'jade':(.035,.57,.55),'pearl':(.6,1,1),'glow_cyan':(.05,.95,1),
-                        'glow_violet':(.71,.23,1),'ember':(1,.37,.09)}[key]
+                        'glow_violet':(.71,.23,1),'ember':(1,.37,.09),'glow_ember':(1,.25,.052),'amber':(1,.49,.12)}[key]
                 emission[at] = glow*(.35+.85*surface[:,0,None])*(.68+.5*dryness)
                 if key == 'jade':
                     fault = np.clip((col[:,1,None]-.52)*7.,0,1)
@@ -438,7 +438,19 @@ def unpack(path):
     return json.loads(raw[20:20+n]),raw[28+n:]
 
 
-def export(path,low,maps):
+def king_parts(doc,xyz,indices):
+    faces = indices.reshape(-1,3)
+    is_shield = xyz[:,0]>1.75
+    assert (is_shield[faces]==is_shield[faces[:,0,None]]).all()
+    for mesh in doc['meshes']:
+        rigid = mesh['name']=='BossShield_Mesh'
+        selected = faces[is_shield[faces[:,0]]==rigid]
+        assert len(selected)
+        vertices,local = np.unique(selected,return_inverse=True)
+        yield mesh,vertices,local,xyz[vertices]-([3,0,0] if rigid else [0,0,0])
+
+
+def export(path,low,maps,partition=None,quality=(86,90)):
     """Preserve node hierarchy, sockets, bind poses and every sampled track byte for byte."""
     doc,source = unpack(path)
     binary = bytearray()
@@ -498,24 +510,29 @@ def export(path,low,maps):
     xyz = yup(array(m.vertices,'co',3)[ids])
     chunks = foreground_props.parts(doc,low,ids,indices,xyz) if path.stem in geo.JOINTS else [
         (doc['meshes'][0],slice(None),indices,xyz)]
+    if path.stem=='enemy_iron_king':
+        chunks = king_parts(doc,xyz,indices)
+    if partition:
+        chunks = partition(doc,low,ids,indices,xyz)
     for mesh,sel,faces,coords in chunks:
         attrs = dict(POSITION=acc(coords,bounds=True),NORMAL=acc(unique[sel,3:6]),
                      TEXCOORD_0=acc(unique[sel,1:3]),TANGENT=acc(unique[sel,6:]))
         mesh['primitives'] = [dict(attributes=attrs,indices=acc(faces.reshape(-1,1),5123),material=0)]
-    if doc.get('skins'):
-        names = [doc['nodes'][i]['name'] for i in doc['skins'][0]['joints']]
-        joints = np.zeros((len(m.vertices),4),np.uint8)
-        weights = np.zeros_like(joints,dtype=np.float32)
-        for v in m.vertices:
-            for i,g in enumerate(sorted(v.groups,key=lambda g:-g.weight)[:4]):
-                joints[v.index,i] = names.index(low.vertex_groups[g.group].name)
-                weights[v.index,i] = g.weight
-        assert weights[ids].sum(1).min()>.001
-        attrs.update(JOINTS_0=acc(joints[ids],5121),WEIGHTS_0=acc(weights[ids]/weights[ids].sum(1)[:,None]))
+        if doc.get('skins') and mesh is doc['meshes'][0]:
+            body_ids = ids[sel]
+            names = [doc['nodes'][i]['name'] for i in doc['skins'][0]['joints']]
+            joints = np.zeros((len(m.vertices),4),np.uint8)
+            weights = np.zeros_like(joints,dtype=np.float32)
+            for v in m.vertices:
+                for i,g in enumerate(sorted(v.groups,key=lambda g:-g.weight)[:4]):
+                    joints[v.index,i] = names.index(low.vertex_groups[g.group].name)
+                    weights[v.index,i] = g.weight
+            assert weights[body_ids].sum(1).min()>.001
+            attrs.update(JOINTS_0=acc(joints[body_ids],5121),WEIGHTS_0=acc(weights[body_ids]/weights[body_ids].sum(1)[:,None]))
     for key,img in maps.items():
         buf = io.BytesIO()
         png = key=='Emission'
-        img.save(buf,format='PNG' if png else 'JPEG',quality=90 if key=='Normal' else 86,subsampling=0)
+        img.save(buf,format='PNG' if png else 'JPEG',quality=quality[int(key=='Normal')],subsampling=0)
         doc['textures'].append(dict(sampler=0,source=len(doc['images'])))
         doc['images'].append(dict(bufferView=view(buf.getvalue()),name=path.stem+'_'+key,
                                   mimeType='image/png' if png else 'image/jpeg'))
@@ -541,13 +558,19 @@ def export(path,low,maps):
 
 def build(name, reuse):
     bpy.ops.wm.read_factory_settings(use_empty=True)
+    global SIZE
+    enemy = name.startswith('enemy_')
+    SIZE = 1024 if enemy and name!='enemy_iron_king' else 2048
     folder = CACHE/name
     folder.mkdir(parents=True,exist_ok=True)
+    if enemy:
+        LOOK.update(wood=LOOK['walnut'],ash=LOOK['oak'],linen=LOOK['cordage'],
+                    glow_ember=LOOK['ember'],amber=LOOK['amberglass'])
     if name in geo.JOINTS:
         low = foreground_props.prop(name)
     else:
         low = brazier() if name==BRAZIER else actor(name,LOOK)
-    path = ASSETS/('props' if name in geo.PROPS else 'characters')/(name+'.glb')
+    path = ASSETS/('enemies' if enemy else 'props' if name in geo.PROPS else 'characters')/(name+'.glb')
     keys = [mat.name for mat in low.data.materials]
     print('Low',name,len(low.data.polygons),keys,flush=True)
     fields = raster(low.data,folder)

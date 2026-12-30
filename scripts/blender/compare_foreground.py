@@ -46,6 +46,8 @@ def render(path, target, rear, close):
         light.data.energy,light.data.color,light.data.size = energy,color,size
         aim(light,(0,0,1))
     hero = path.parent.name in ('knight_warden','wraith_necromancer','wraith_minion')
+    name = path.parent.name
+    enemy = name.startswith('enemy_') and name not in ('enemy_ram','enemy_mantlet')
     bpy.ops.object.camera_add(location=(1.65,sign*4.2,2.22 if hero else 2.65))
     cam = scene.camera = bpy.context.object
     cam.data.type = 'ORTHO'
@@ -53,6 +55,23 @@ def render(path, target, rear, close):
     if path.parent.name in ('castle_ballista_turret','castle_oil_cauldron'):
         cam.data.ortho_scale = 1.42 if close else 2.91
     aim(cam, (0,0,(1.52 if hero else 1.04) if close else (.99 if hero else .81)))
+    if enemy:
+        king = name=='enemy_iron_king'
+        cam.data.ortho_scale = (1.58 if close else 3.73) if king else (1.2 if close else 2.59)
+        height = (2.1 if king else 1.39) if close else (1.44 if king else .98)
+        aim(cam,(0,0,height))
+    elif name in ('enemy_ram','enemy_mantlet','king_crown_shield','castle_bed_sanctum','easter_lore_shrine'):
+        cam.location = (2.66,-4.15,2.8)
+        scale = {'enemy_ram':4.34,'enemy_mantlet':3.83,'king_crown_shield':1.93,
+                 'castle_bed_sanctum':3.6,'easter_lore_shrine':3.61}[name]
+        cam.data.ortho_scale = scale*(.51 if close else 1)
+        aim(cam,(0,0,0 if name=='king_crown_shield' else scale*(.39 if close else .31)))
+    elif name not in ('castle_ballista_turret','castle_oil_cauldron','wraith_summon_brazier') and not hero:
+        verts = [obj.matrix_world @ Vector(c) for obj in scene.objects
+                 if obj.type=='MESH' and obj.data.materials[0]!=floor for c in obj.bound_box]
+        lo,hi = [Vector([fn(v[k] for v in verts) for k in range(3)]) for fn in (min,max)]
+        cam.data.ortho_scale = (hi-lo).length*(.52 if close else 1.08)
+        aim(cam,(lo+hi)/2)
     scene.render.filepath = str(target)
     bpy.ops.render.render(write_still=True)
 
