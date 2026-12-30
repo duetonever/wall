@@ -31,12 +31,14 @@ def build(key,stem):
         obj = bpy.data.objects.new(key,mesh)
         bpy.context.collection.objects.link(obj)
         pieces.append(obj)
-        if index:
-            continue  # Animated light is separate. Keep every rune facet.
+        if index and 'TEXCOORD_0' not in attrs:
+            continue
         coords = data(attrs['TEXCOORD_0'])[faces]
         uv = mesh.uv_layers.new(name='StoneUV')
         coords[:,:,1] = 1-coords[:,:,1]
         uv.data.foreach_set('uv',coords.ravel())
+        if index:
+            continue  # Preserve the paired edges and UVs of the light mask.
         bm = bmesh.new()
         bm.from_mesh(mesh)
         bmesh.ops.remove_doubles(bm,verts=list(bm.verts),dist=1.e-6)

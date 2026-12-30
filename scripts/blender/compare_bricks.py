@@ -52,6 +52,22 @@ for row in range(3):
         obj.location = distant[key].location = (i-1)*1.55*axis
         close.append(obj)
         original = list(obj.data.materials)
+        if key in ('keystone', 'ice_rune'):
+            # Keep the baseline light unmasked on the left.
+            emission = original[1]
+            prior = emission.copy()
+            obj.data.materials[1] = prior
+            for node in list(prior.node_tree.nodes):
+                if node.type == 'TEX_IMAGE':
+                    prior.node_tree.nodes.remove(node)
+            bsdf = prior.node_tree.nodes.get('Principled BSDF')
+            from check_foreground import read
+            g, _, _ = read(assets/(VARIANTS[key]+'.glb'))
+            sock = bsdf.inputs['Emission Color']
+            for link in list(sock.links):
+                prior.node_tree.links.remove(link)
+            sock.default_value = (*g['materials'][1]['emissiveFactor'], 1)
+
         for slot,m in enumerate(original):
             copied = m.copy()
             distant[key].data.materials[slot] = copied

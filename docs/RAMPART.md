@@ -60,6 +60,11 @@ godot --headless --path godot --fixed-fps 60 --script ../tests/godot_rampart.gd
 原 Godot 4.7 导入缓存已自动生成多档索引，第一档每件石材部分约 1,808–2,032 面。新距离模型另用 Blender 对保留 UV 的石体减面，发光几何单独保留。导入后单件 932–1,116 面，使用 Godot 原生可见距离切换，不在脚本逐帧轮询。每块砖多一个可视节点。近景依然可以使用引擎自动 LOD。未验证过渡时的闪现、阴影或真实帧时。
 
 ```sh
+mkdir -p .cache/bricks
+for id in brick_keystone brick_ice_rune; do
+  git show "e42ed22:godot/assets/props/$id.glb" > ".cache/bricks/$id.glb"
+done
+python3 scripts/assets/brick_fissures.py .cache/bricks/brick_keystone.glb .cache/bricks/brick_ice_rune.glb
 blender -b --factory-startup --python-exit-code 1 -P scripts/blender/brick_distance.py
 cp .cache/rampart/brick_distance.glb godot/assets/props/
 blender -b --factory-startup --python-exit-code 1 -P scripts/blender/compare_bricks.py
@@ -67,4 +72,4 @@ godot --headless --path godot --import
 godot --headless --path godot --fixed-fps 60 --script ../tests/godot_distance.gd
 ```
 
-无头实测 9 种砖节点变换、包围尺寸、材质复用、距离阈值和三路外塌。78 块全部激活，12 个物理帧后仍为有效动态刚体。两套基础索引合计 288,802 与 73,860 三角面。这里没有统计 GPU 实际提交量，也不代表全程稳帧。原发光锯齿线仍在。
+无头实测 9 种砖节点变换、包围尺寸、材质复用、距离阈值和三路外塌。78 块全部激活，12 个物理帧后仍为有效动态刚体。两套基础索引合计 288,802 与 73,860 三角面。这里没有统计 GPU 实际提交量，也不代表全程稳帧。拱心砖和冰符砖沿原凹槽添加 64 × 256 发光遮罩，截面向两边衰减，原砖扫描底色调制明暗。发光折线轮廓与石体不动，近远共用同一张遮罩。两件近模合计增加 29,276 字节。Godot 4.8 重新检查两档 UV 覆盖、贴图与材质复用。

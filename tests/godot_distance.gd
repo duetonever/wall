@@ -41,6 +41,17 @@ func run() -> void:
 		check(near.mesh.get_surface_count() == far.mesh.get_surface_count(), "Surface count")
 		for i in far.mesh.get_surface_count():
 			check(far.get_active_material(i) == near.get_active_material(i), "Shared brick material")
+		if b.kind in ["keystone", "ice_rune"]:
+			var glow := near.get_active_material(1) as BaseMaterial3D
+			check(glow.emission_enabled and glow.emission_texture != null, "Fissure light")
+			if glow.emission_texture:
+				check(glow.emission_texture.get_size() == Vector2(64, 256), "Fissure mask")
+			for mi in [near, far]:
+				var uv: PackedVector2Array = mi.mesh.surface_get_arrays(1)[Mesh.ARRAY_TEX_UV]
+				var span := Rect2(uv[0], Vector2.ZERO)
+				for point in uv:
+					span = span.expand(point)
+				check(span.size.x > 0.9 and span.size.y > 0.7, "Fissure UVs")
 		check(triangles(far) >= 800 and triangles(far) <= 1200, "Distance budget")
 		kinds[b.kind] = triangles(far)
 		distant += triangles(far)
