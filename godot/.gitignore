@@ -10,6 +10,7 @@ assets/third_party/
 assets/textures/
 assets/**/*.import
 assets/world/*.png
+assets/world/*.jpg
 assets/props/*.png
 assets/characters/*.png
 assets/characters/*.jpg
