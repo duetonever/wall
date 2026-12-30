@@ -10,9 +10,12 @@ assets/third_party/
 assets/textures/
 assets/**/*.import
 assets/world/*.png
+assets/world/*.jpg
 assets/props/*.png
 assets/characters/*.png
 assets/characters/*.jpg
 assets/enemies/*.png
 assets/enemies/*.jpg
 assets/siege/*.png
+assets/props/*.jpg
+assets/siege/*.jpg

@@ -40,6 +40,9 @@ POLYHAVEN_TEXTURES = {
     'dark_wooden_planks': 'oak',
     'metal_plate_02': 'iron',
     'rust_coarse_01': 'iron_rust',
+    'poly_wool_herringbone': 'wool',
+    'rough_linen': 'linen',
+    'brown_leather': 'leather',
 }
 
 # Curated Poly Haven CC0 4K HDRIs (Day / Dusk Storm / Night)
