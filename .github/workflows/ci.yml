@@ -22,8 +22,8 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: node node_modules/vite-node/vite-node.mjs scripts/siege-balance.ts --fps
-      - run: npm run release:siege
-      - run: npm run build
+      - run: npm run bundle:siege && node scripts/release.mjs
+      - run: npm run bundle
       - run: npm run stage:pages
       - name: Ensure license notices match committed files
         run: git diff --exit-code -- src/notices.txt src/siege/notices.txt

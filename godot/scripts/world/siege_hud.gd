@@ -28,6 +28,16 @@ var _remaining := 0.0
 var _queued := ""
 var _queued_duration := 0.0
 var _lost := false
+# Last update_status inputs, so an unchanged frame re-formats nothing.
+var _status_primed := false
+var _status_title := ""
+var _status_hp := 0.0
+var _status_maximum := 0.0
+var _status_remaining := 0
+var _status_bricks := 0
+var _status_traps := 0
+var _status_share := 0.0
+var _status_has_damage := false
 
 
 func _ready() -> void:
@@ -172,6 +182,22 @@ func _meter(parent: Control, tint: Color) -> ProgressBar:
 
 func update_status(title: String, hp: float, maximum: float, remaining: int, bricks: int,
 		traps: int, share: float, has_damage: bool) -> void:
+	# Nothing changed since the last call: every text and override would be
+	# rewritten identically, so skip the formatting and the theme override.
+	if _status_primed and title == _status_title and is_same(hp, _status_hp) \
+			and is_same(maximum, _status_maximum) and remaining == _status_remaining \
+			and bricks == _status_bricks and traps == _status_traps \
+			and is_same(share, _status_share) and has_damage == _status_has_damage:
+		return
+	_status_primed = true
+	_status_title = title
+	_status_hp = hp
+	_status_maximum = maximum
+	_status_remaining = remaining
+	_status_bricks = bricks
+	_status_traps = traps
+	_status_share = share
+	_status_has_damage = has_damage
 	_title.text = title
 	_gate.max_value = maximum
 	_gate.value = hp

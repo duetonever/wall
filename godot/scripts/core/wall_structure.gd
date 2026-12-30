@@ -47,6 +47,10 @@ var _bays: Array[Bay] = []
 var _active: Array[Brick] = []
 var _frame := Node3D.new()
 var _highlighted := -1
+var _hide_valid := false
+var _hide_camera := Vector3.ZERO
+var _hide_focus := Vector3.ZERO
+var _hide_xform := Transform3D.IDENTITY
 
 
 func _ready() -> void:
@@ -80,6 +84,8 @@ func can_collapse_lane(lane: int) -> bool:
 
 
 func set_highlighted_lane(lane: int) -> void:
+	# Every edit of the intact bays also refreshes the highlight.
+	_hide_valid = false
 	_highlighted = lane
 	_frame.visible = can_collapse_lane(lane)
 	if _frame.visible:
@@ -88,6 +94,12 @@ func set_highlighted_lane(lane: int) -> void:
 
 func hide_obstructions(camera: Vector3, focus: Vector3) -> void:
 	# Remove only frozen modules in the sight line. Their collisions stay active.
+	if _hide_valid and camera == _hide_camera and focus == _hide_focus and global_transform == _hide_xform:
+		return
+	_hide_valid = true
+	_hide_camera = camera
+	_hide_focus = focus
+	_hide_xform = global_transform
 	for bay in _bays:
 		for brick in bay.intact:
 			var p := brick.global_position

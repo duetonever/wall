@@ -4,6 +4,8 @@
 
 **Godot v0.5.1 目前仅供本机试玩，未提供 Windows 公开下载。**
 
+[本轮优化实测](docs/performance/README.md) · 1080p 白天与夜战开局中位帧时间降低约 8%，Windows 资源包缩小 65.30 MiB。
+
 ## Windows 本机试玩 v0.5.1
 
 在本机试玩目录中双击 **Wall.exe**，将 **Wall.pck** 保留在同一目录。无需另装引擎或联网。建议使用支持 Vulkan 的显卡、键盘和带中键的鼠标。
@@ -64,7 +66,7 @@
 
 Windows 三夜守城位于 `godot/`，使用 Godot 4.7.1、Forward+ 和 Jolt Physics。Web 四场战役位于 `src/`，使用 Three.js、Rapier3D 和 Vite。两个版本的操作不同，以下按平台分别说明。
 
-[Godot 迁移与资产管线](docs/GODOT_MIGRATION.md) · [在线玩 Web 四场战役](https://duetonever.github.io/wall/siege.html) · [下载 Web 四场试玩版](https://github.com/duetonever/wall/raw/refs/heads/main/play/siege.html) · [Web 玩法与配方](docs/GUIDE.md) · [经典版说明](CLASSIC.md)
+[性能基准与战斗回放](docs/PERFORMANCE.md) · [Godot 迁移与资产管线](docs/GODOT_MIGRATION.md) · [在线玩 Web 四场战役](https://duetonever.github.io/wall/siege.html) · [下载 Web 四场试玩版](https://github.com/duetonever/wall/raw/refs/heads/main/play/siege.html) · [Web 玩法与配方](docs/GUIDE.md) · [经典版说明](CLASSIC.md)
 
 ![Cycles 棚拍：Phase R4 全套 7 位写实 7.5 头身中世纪角色与铁冠王攻城军团](docs/renders/godot/realistic_characters_sheet.png)
 
@@ -82,7 +84,7 @@ Windows 三夜守城位于 `godot/`，使用 Godot 4.7.1、Forward+ 和 Jolt Phy
 
 ## Web 3D v0.3 试玩版快速上手
 
-下载后用新版 Chrome 或 Edge 打开 `siege.html`（或通过本地开发服访问 `/siege.html`）。没有 WebGL 2 时自动回退 Canvas 2D，也可通过 `siege.html?mode=2d` 主动使用轻量 2D 沙盘。
+四场战役需要 WebGL 2。请保留 `play/assets/` 与 `play/siege.html` 的相对位置，运行 `python -m http.server 8080 --bind 127.0.0.1 --directory play` 后用新版 Chrome 或 Edge 访问 [本机试玩](http://127.0.0.1:8080/siege.html)。没有 WebGL 2 时可玩[经典版](CLASSIC.md)。
 
 ![第四场重甲潮，右路抽底触发跳跃震爆，击破六个敌人](docs/siege.png)
 

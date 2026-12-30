@@ -64,10 +64,14 @@ function clusterZone(cluster: CollapseCluster, cols: number) {
 }
 
 /** Tiny instanced-mesh pool with per-instance colour and optional orientation. */
-class Pool {
+export class Pool {
   readonly mesh: T.InstancedMesh
-  private readonly dummy = new T.Object3D()
-  private readonly tint = new T.Color()
+  // Three copies both values immediately into the instance buffers.
+  private static readonly transform = new T.Matrix4()
+  private static readonly identity = new T.Quaternion()
+  private static readonly tint = new T.Color()
+  /** Instance data changed since the last GPU upload; only place() sets it. */
+  private dirty = false
   constructor(scene: T.Scene, geometry: T.BufferGeometry, material: T.Material, capacity: number) {
     this.mesh = new T.InstancedMesh(geometry, material, capacity)
     this.mesh.frustumCulled = false
@@ -80,19 +84,16 @@ class Pool {
   place(center: T.Vector3, size: T.Vector3, quat?: T.Quaternion, color?: number): void {
     const m = this.mesh
     if (m.count >= m.instanceMatrix.count) return
-    this.dummy.position.copy(center)
-    this.dummy.scale.copy(size)
-    if (quat) this.dummy.quaternion.copy(quat)
-    else this.dummy.quaternion.identity()
-    this.dummy.updateMatrix()
-    m.setMatrixAt(m.count, this.dummy.matrix)
-    if (color !== undefined || m.instanceColor) m.setColorAt(m.count, this.tint.setHex(color ?? 0xffffff))
+    m.setMatrixAt(m.count, Pool.transform.compose(center, quat ?? Pool.identity, size))
+    if (color !== undefined || m.instanceColor) m.setColorAt(m.count, Pool.tint.setHex(color ?? 0xffffff))
     m.count++
+    this.dirty = true
   }
   finish(): void {
     const m = this.mesh
     m.visible = m.count > 0
-    if (!m.visible) return
+    if (!m.visible || !this.dirty) return
+    this.dirty = false
     m.instanceMatrix.needsUpdate = true
     if (m.instanceColor) m.instanceColor.needsUpdate = true
   }
@@ -100,6 +101,45 @@ class Pool {
     this.mesh.removeFromParent()
     this.mesh.dispose()
   }
+}
+
+/** Exact per-lane structure signature plus per-pool instance offsets for prefix reuse. */
+interface LaneSig {
+  lane: number
+  cols: number
+  rows: number
+  /** Flat col-major cell kinds; '' marks an empty slot. */
+  kinds: string[]
+  elements: string[]
+  /** Per-pool mesh.count right before this lane's bricks are placed. */
+  starts: number[]
+}
+
+interface WallCache {
+  pools: Pool[]
+  lanes: LaneSig[]
+  /** Per-pool mesh.count at the end of the static pass (before cracking/dynamic appends). */
+  staticEnd: number[]
+}
+
+function createWallCache(staticPools: Map<BrickMaterialKind, Pool>, gold: Pool, red: Pool, iron: Pool): WallCache {
+  const pools = [...staticPools.values(), gold, red, iron]
+  return {pools, lanes: [], staticEnd: pools.map(() => 0)}
+}
+
+/** Exact value comparison (no hashing, no allocation): lane dims + every cell's presence/kind/element. */
+function laneMatches(sig: LaneSig, section: Battle['structure'][number]): boolean {
+  if (sig.lane !== section.lane || sig.cols !== section.cols || sig.rows !== section.rows) return false
+  let idx = 0
+  for (let col = 0; col < section.cols; col++) {
+    const column = section.cells[col]
+    for (let row = 0; row < section.rows; row++) {
+      const cell = column?.[row]
+      if (sig.kinds[idx] !== (cell ? cell.kind : '') || sig.elements[idx] !== (cell ? cell.element : '')) return false
+      idx++
+    }
+  }
+  return true
 }
 
 const STRESS_COLOR: Record<string, number> = {
@@ -142,6 +182,7 @@ export class FirstPersonBoard {
   private readonly planeGeo = new T.PlaneGeometry(1, 1)
   private readonly staticPools = new Map<BrickMaterialKind, Pool>()
   private readonly dynamicPools = new Map<BrickMaterialKind, Pool>()
+  private wallCache?: WallCache
   private readonly accentGold: Pool
   private readonly accentRed: Pool
   private readonly accentIron: Pool
@@ -583,12 +624,48 @@ export class FirstPersonBoard {
   }
 
   private syncStaticBricks(battle: Battle): void {
-    for (const pool of this.staticPools.values()) pool.reset()
-    this.accentGold.reset(); this.accentRed.reset(); this.accentIron.reset()
+    const cache = this.wallCache ??= createWallCache(this.staticPools, this.accentGold, this.accentRed, this.accentIron)
+    const pools = cache.pools
     ;(this.accentRed.mesh.material as T.MeshStandardMaterial).emissiveIntensity = .85 + Math.sin(this.elapsed * 5.2) * .38
-    for (const section of battle.structure) {
+    const sections = battle.structure
+    // Earliest lane whose exact structural content changed; sections.length means "no change".
+    let firstChanged = 0
+    if (cache.lanes.length === sections.length) {
+      firstChanged = sections.length
+      for (let i = 0; i < sections.length; i++) {
+        if (!laneMatches(cache.lanes[i], sections[i])) {firstChanged = i; break}
+      }
+    }
+    if (firstChanged === sections.length && sections.length > 0) {
+      // Structure identical: reuse the uploaded prefix, drop last frame's cracking suffix.
+      // syncCracking / syncDynamic re-append their instances right after staticEnd as usual.
+      for (let p = 0; p < pools.length; p++) pools[p].mesh.count = cache.staticEnd[p]
+      return
+    }
+    // Rebuild only from the earliest changed lane; earlier lanes keep their matrices.
+    for (let p = 0; p < pools.length; p++) {
+      pools[p].mesh.count = firstChanged > 0 ? cache.lanes[firstChanged].starts[p] : 0
+    }
+    while (cache.lanes.length < sections.length) {
+      cache.lanes.push({lane: -1, cols: -1, rows: -1, kinds: [], elements: [], starts: new Array<number>(pools.length).fill(0)})
+    }
+    cache.lanes.length = sections.length
+    for (let i = firstChanged; i < sections.length; i++) {
+      const section = sections[i]
+      const sig = cache.lanes[i]
+      for (let p = 0; p < pools.length; p++) sig.starts[p] = pools[p].mesh.count
+      sig.lane = section.lane; sig.cols = section.cols; sig.rows = section.rows
+      const cellCount = section.cols * section.rows
+      if (sig.kinds.length !== cellCount) {
+        sig.kinds = new Array<string>(cellCount).fill('')
+        sig.elements = new Array<string>(cellCount).fill('')
+      }
+      let idx = 0
       for (let col = 0; col < section.cols; col++) for (let row = 0; row < section.rows; row++) {
         const cell = section.cells[col]?.[row]
+        sig.kinds[idx] = cell ? cell.kind : ''
+        sig.elements[idx] = cell ? cell.element : ''
+        idx++
         if (!cell) continue
         const t = brickWorldTransform(section.lane, col, row, section.cols, cell.element)
         const pool = this.staticPools.get(matKey(cell.kind, cell.element))!
@@ -604,6 +681,7 @@ export class FirstPersonBoard {
         this.elementAccent(cell.element, t.center, t.size)
       }
     }
+    for (let p = 0; p < pools.length; p++) cache.staticEnd[p] = pools[p].mesh.count
   }
 
   private elementAccent(element: Element, center: T.Vector3, size: T.Vector3, quat?: T.Quaternion): void {
@@ -844,7 +922,8 @@ export class FirstPersonBoard {
   }
 
   private finishPools(): void {
-    for (const pool of [...this.staticPools.values(), ...this.dynamicPools.values()]) pool.finish()
+    for (const pool of this.staticPools.values()) pool.finish()
+    for (const pool of this.dynamicPools.values()) pool.finish()
     this.accentGold.finish(); this.accentRed.finish(); this.accentIron.finish()
     this.crackPool.finish(); this.highlightPool.finish(); this.killZonePool.finish()
     this.zonePlanePool.finish(); this.rubblePool.finish()

@@ -5,12 +5,14 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build:siege": "node scripts/notices.mjs siege && npm run typecheck && vite build --mode siege",
+    "build:siege": "npm run typecheck && npm run bundle:siege",
+    "bundle:siege": "node scripts/notices.mjs siege && vite build --mode siege",
     "test": "vitest run",
     "solve": "vite-node tests/report.ts",
     "assets": "node scripts/pack.mjs",
     "assets:hero": "node scripts/optimize-hero.mjs",
-    "build": "node scripts/notices.mjs && tsc --noEmit && vite build",
+    "build": "npm run typecheck && npm run bundle",
+    "bundle": "node scripts/notices.mjs && vite build",
     "typecheck": "tsc --noEmit",
     "release:siege": "npm run build:siege && node scripts/release.mjs",
     "stage:pages": "node scripts/release.mjs pages"

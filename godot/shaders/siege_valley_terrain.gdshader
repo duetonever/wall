@@ -55,10 +55,10 @@ float fbm2(vec2 p) {
 	return v;
 }
 
-vec3 sample_tri(sampler2D t, vec3 wp, vec3 b, float s) {
-	return texture(t, wp.zy * s).rgb * b.x
-		 + texture(t, wp.xz * s).rgb * b.y
-		 + texture(t, wp.xy * s).rgb * b.z;
+vec3 sample_tri_grad(sampler2D t, vec3 wp, vec3 b, float s, vec3 dpx, vec3 dpy) {
+	return textureGrad(t, wp.zy * s, dpx.zy, dpy.zy).rgb * b.x
+		 + textureGrad(t, wp.xz * s, dpx.xz, dpy.xz).rgb * b.y
+		 + textureGrad(t, wp.xy * s, dpx.xy, dpy.xy).rgb * b.z;
 }
 
 void vertex() {
@@ -106,16 +106,21 @@ void fragment() {
 	// 3. Steep cliff triplanar rock (zero texture stretch on canyon walls)
 	float slope = 1.0 - clamp(v_world_normal.y, 0.0, 1.0);
 	float rock_mask = smoothstep(0.18, 0.42, slope + (macro - 0.5) * 0.14);
-	vec3 tri_b = pow(abs(v_world_normal), vec3(5.0));
-	tri_b /= max(tri_b.x + tri_b.y + tri_b.z, 0.0001);
-	vec3 r_col = sample_tri(cliff_albedo, v_world_pos, tri_b, cliff_scale) * mix(0.80, 1.08, detail);
-	vec3 r_nrm = sample_tri(cliff_normal, v_world_pos, tri_b, cliff_scale);
-	vec3 r_orm = sample_tri(cliff_orm, v_world_pos, tri_b, cliff_scale);
+	// Evaluate derivatives before branching to preserve filtering at cliff edges.
+	vec3 tri_dx = dFdx(v_world_pos * cliff_scale);
+	vec3 tri_dy = dFdy(v_world_pos * cliff_scale);
+	if (rock_mask > 0.0) {
+		vec3 tri_b = pow(abs(v_world_normal), vec3(5.0));
+		tri_b /= max(tri_b.x + tri_b.y + tri_b.z, 0.0001);
+		vec3 r_col = sample_tri_grad(cliff_albedo, v_world_pos, tri_b, cliff_scale, tri_dx, tri_dy) * mix(0.80, 1.08, detail);
+		vec3 r_nrm = sample_tri_grad(cliff_normal, v_world_pos, tri_b, cliff_scale, tri_dx, tri_dy);
+		vec3 r_orm = sample_tri_grad(cliff_orm, v_world_pos, tri_b, cliff_scale, tri_dx, tri_dy);
 
-	col = mix(col, r_col, rock_mask);
-	nrm = mix(nrm, r_nrm, rock_mask);
-	ao = mix(ao, r_orm.r, rock_mask);
-	rough = mix(rough, clamp(r_orm.g * 0.95, 0.35, 0.96), rock_mask);
+		col = mix(col, r_col, rock_mask);
+		nrm = mix(nrm, r_nrm, rock_mask);
+		ao = mix(ao, r_orm.r, rock_mask);
+		rough = mix(rough, clamp(r_orm.g * 0.95, 0.35, 0.96), rock_mask);
+	}
 
 	// Damp riverbanks below Y = -0.35
 	float bank_damp = (1.0 - smoothstep(-1.2, -0.1, v_world_pos.y)) * 0.45;
