@@ -309,6 +309,9 @@ func _make_masonry_shader_mat(tex_dir: String, tex_prefix: String, tint: Color, 
 	if not moss_alb:
 		moss_alb = _load_tex("res://assets/third_party/polyhaven/textures/mossy_brick/mossy_brick_basecolor.jpg")
 		moss_nrm = _load_tex("res://assets/third_party/polyhaven/textures/mossy_brick/mossy_brick_normal.jpg")
+	# Don't replace embedded GLB maps with empty shader samplers on a fresh checkout.
+	if not (alb and nrm and orm and moss_alb and moss_nrm):
+		return null
 	if alb: mat.set_shader_parameter("albedo_tex", alb)
 	if nrm: mat.set_shader_parameter("normal_tex", nrm)
 	if orm: mat.set_shader_parameter("orm_tex", orm)
@@ -335,6 +338,8 @@ func _make_terrain_shader_mat() -> ShaderMaterial:
 		var a := _load_tex(p + "_basecolor.jpg")
 		var n := _load_tex(p + "_normal.jpg")
 		var o := _load_tex(p + "_orm.jpg")
+		if not (a and n and o):
+			return null
 		if a: mat.set_shader_parameter(k + "_albedo", a)
 		if n: mat.set_shader_parameter(k + "_normal", n)
 		if o: mat.set_shader_parameter(k + "_orm", o)
@@ -345,6 +350,12 @@ func _apply_realistic_world_shaders() -> void:
 	var mat_block := _make_masonry_shader_mat("castle_brick_01", "castle_brick_01", Color(0.84, 0.87, 0.92), 0.24, true)
 	var mat_trim := _make_masonry_shader_mat("castle_wall_slates", "castle_wall_slates", Color(0.86, 0.88, 0.91), 0.16, true)
 	var mat_worn := _make_masonry_shader_mat("rustic_stone_wall_02", "rustic_stone_wall_02", Color(0.80, 0.83, 0.88), 0.34, true)
+	# The Blender assembly isolates upward deck, stair and courtyard faces.
+	# Their metric UVs keep the paving tangent basis aligned with the imported normal.
+	var mat_paving := _make_masonry_shader_mat("cobblestone_02", "cobblestone_02", Color(0.68, 0.79, 0.92), 0.105, false)
+	if mat_paving:
+		# A two-metre repeat made the cobbles read as fine gravel at gameplay scale.
+		mat_paving.set_shader_parameter("uv_scale", 0.44)
 	var mat_terrain := _make_terrain_shader_mat()
 	var mat_stream := ShaderMaterial.new()
 	mat_stream.shader = SHADER_STREAM
@@ -361,7 +372,9 @@ func _apply_realistic_world_shaders() -> void:
 			for s in range(mi.mesh.get_surface_count()):
 				var smat := mi.mesh.surface_get_material(s)
 				var mname := smat.resource_name.to_lower() if smat else ""
-				if mname.contains("stone_block"):
+				if mname == "setts":
+					mi.set_surface_override_material(s, mat_paving)
+				elif mname.contains("stone_block"):
 					mi.set_surface_override_material(s, mat_block)
 				elif mname.contains("stone_trim"):
 					mi.set_surface_override_material(s, mat_trim)

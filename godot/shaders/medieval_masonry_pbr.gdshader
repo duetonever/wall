@@ -100,7 +100,12 @@ void fragment() {
 	float macro_n = fbm(v_world_pos * 0.22);
 	float micro_n = fbm(v_world_pos * 0.95);
 	float grime = mix(1.0 - macro_variation, 1.0 + macro_variation * 0.45, macro_n);
-	vec3 col = base_col * tint_color * grime;
+	// Patina is baked in linear vertex color. Preserve its hue and break up
+	// vertical runoff without adding another texture fetch or another noise octave.
+	float wall = 1.0 - abs(v_world_normal.y);
+	float streak = smoothstep(0.40, 0.69, micro_n) * wall * (1.0 - orm.r);
+	vec3 col = base_col * tint_color * grime * mix(vec3(1.0), COLOR.rgb, 0.58);
+	col *= 1.0 - 0.29 * streak;
 
 	// Crevice + upward-facing moss accumulation
 	float up_mask = smoothstep(0.32, 0.82, v_world_normal.y);
@@ -119,7 +124,7 @@ void fragment() {
 	// Ground-contact dampness near Y <= damp_height
 	float damp = (1.0 - smoothstep(0.15, damp_height, v_world_pos.y)) * damp_strength * (0.65 + 0.35 * micro_n);
 	col *= (1.0 - damp * 0.42);
-	rough = mix(rough, 0.38, damp * 0.65);
+	rough = mix(rough, 0.38, clamp(damp * 0.65 + streak * 0.24, 0.0, 1.0));
 
 	ALBEDO = col;
 	NORMAL_MAP = final_nrm;

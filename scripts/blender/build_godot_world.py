@@ -1313,6 +1313,10 @@ def validate(path,encoded_dir=None):
             if encoded_dir:
                 expected = encoded_dir/(name+'.jpg')
                 assert data[off:off+view['byteLength']]==expected.read_bytes(),name
+        elif name in ('Ward_Emission','Citadel_Emission'):
+            side = 1024 if name=='Ward_Emission' else 2048
+            assert struct.unpack_from('>IIBB',data,off+16)==(side,side,8,2),name
+            assert data[off:off+view['byteLength']]==(CACHE/'rampart'/name.split('_')[0]/'Emission.png').read_bytes()
         else:
             side=1024 if name.endswith('_orm') else 2048
             assert struct.unpack_from('>IIBB',data,off+16)==(side,side,8,2),name
